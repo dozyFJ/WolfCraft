@@ -1881,6 +1881,7 @@ mod tests {
 
     #[test]
     fn portrait_settings_stack_nickname_and_wrap_skins() {
+        if crate::launcher::STRIKE { return; } // profile tab is hidden in Strike Arena
         let (ctx, icons) = setup();
         let mut settings = Settings::default();
         let packs = PacksView { list: &[], status: "", folder: "" };
@@ -1929,7 +1930,25 @@ mod tests {
     }
 
     #[test]
+    fn strike_settings_keep_only_shooter_tabs() {
+        if !crate::launcher::STRIKE { return; }
+        let (ctx, icons) = setup();
+        let mut settings = Settings::default();
+        let packs = PacksView { list: &[], status: "", folder: "" };
+        let mut render = || ctx.run(egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(960.0, 540.0))),
+            ..Default::default()
+        }, |ctx| { settings_screen(ctx, &icons, &mut settings, "0.3.5", &packs); });
+        render();
+        let out = render();
+        let has = |label: &str| out.shapes.iter().any(|s| matches!(&s.shape, egui::epaint::Shape::Text(t) if t.galley.job.text == label));
+        assert!(has("Графика") && has("Интерфейс") && has("Управление"));
+        assert!(!has("Профиль") && !has("Текстуры") && !has("Рука") && !has("Обновления"));
+    }
+
+    #[test]
     fn settings_tabs_show_only_the_selected_section() {
+        if crate::launcher::STRIKE { return; }
         let (ctx, icons) = setup();
         let mut settings = Settings::default();
         let packs = PacksView { list: &[], status: "", folder: "" };

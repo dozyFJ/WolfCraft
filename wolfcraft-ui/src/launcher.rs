@@ -1277,6 +1277,8 @@ mod tests {
 
     #[test]
     fn portrait_home_launches_installed_version_and_shows_nickname() {
+        // Strike Arena replaces the launch button with the two match-mode buttons.
+        if STRIKE { return; }
         let ctx = egui::Context::default();
         crate::theme_manager::install(&ctx);
         crate::theme_manager::apply(&ctx, ThemeMode::Dark);
