@@ -154,7 +154,7 @@ fn button_rect(b: Btn, size: (u32, u32), hotbar: Option<(f32, f32, f32, f32)>) -
         // (jump/up over sneak/down), the inner one place, sprint and flight.
         Btn::Jump => (w - 120.0 * u, h - 255.0 * u, 56.0 * u),
         Btn::Sneak => (w - 120.0 * u, h - 110.0 * u, 50.0 * u),
-        Btn::Place => (w - 255.0 * u, h - 320.0 * u, 42.0 * u),
+        Btn::Place => (w - 255.0 * u, h - 320.0 * u, if wolfcraft_ui::launcher::STRIKE { 50.0 * u } else { 42.0 * u }),
         Btn::Sprint => (w - 255.0 * u, h - 200.0 * u, 40.0 * u),
         Btn::Fly => (w - 255.0 * u, h - 85.0 * u, 36.0 * u),
         Btn::Inventory => (w - 70.0 * u, h - 50.0 * u, 34.0 * u),
@@ -535,6 +535,14 @@ impl TouchState {
                         ));
                     }
                 }
+                Btn::Place if wolfcraft_ui::launcher::STRIKE => {
+                    // Fire: a sight (ring, four ticks and a dot).
+                    painter.circle_stroke(c, k * 0.8, st);
+                    for d in [egui::vec2(1.0, 0.0), egui::vec2(-1.0, 0.0), egui::vec2(0.0, 1.0), egui::vec2(0.0, -1.0)] {
+                        painter.line_segment([c + d * k * 0.55, c + d * k * 1.3], st);
+                    }
+                    painter.circle_filled(c, k * 0.14, white);
+                }
                 Btn::Place => {
                     // A block with a plus.
                     painter.rect_stroke(egui::Rect::from_center_size(c, egui::vec2(k * 1.6, k * 1.6)), 0.0, st);
@@ -550,7 +558,7 @@ impl TouchState {
                 Btn::Sneak => "Присесть",
                 Btn::Fly => "Полёт",
                 Btn::Sprint => "Бег",
-                Btn::Place => "Поставить",
+                Btn::Place => if wolfcraft_ui::launcher::STRIKE { "Огонь" } else { "Поставить" },
                 _ => "",
             };
             painter.text(pt(cx, cy + r + 4.0 * u), Align2::CENTER_TOP, label, FontId::proportional(11.0), Color32::from_rgba_unmultiplied(240, 245, 250, 200));
