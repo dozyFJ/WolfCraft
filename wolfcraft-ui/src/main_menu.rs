@@ -1436,6 +1436,9 @@ pub fn settings_screen(ctx: &egui::Context, icons: &GuiIcons, s: &mut Settings, 
     let jump: Option<usize> = ctx.data_mut(|d| d.remove_temp::<usize>(tab_id)).map(|t| t.min(SETTINGS_TABS.len() - 1));
     let selected_id = egui::Id::new("settings-selected-section");
     let mut selected = jump.unwrap_or_else(|| ctx.data(|d| d.get_temp::<usize>(selected_id).unwrap_or(0))).min(SETTINGS_TABS.len()-1);
+    if crate::launcher::STRIKE && ![1, 4, 5].contains(&selected) {
+        selected = 1;
+    }
     egui::TopBottomPanel::top("settings-header")
         .frame(menu_header_frame(&p))
         .show(ctx, |ui| {
@@ -1452,8 +1455,12 @@ pub fn settings_screen(ctx: &egui::Context, icons: &GuiIcons, s: &mut Settings, 
                 });
             });
             ui.add_space(8.0);
-            let names: Vec<&str> = SETTINGS_TABS.iter().map(|(_,name)| *name).collect();
-            menu_tabs(ui, "settings-sections", &names, &mut selected);
+            // Strike Arena keeps only graphics, interface and controls.
+            let visible: Vec<usize> = if crate::launcher::STRIKE { vec![1, 4, 5] } else { (0..SETTINGS_TABS.len()).collect() };
+            let names: Vec<&str> = visible.iter().map(|i| SETTINGS_TABS[*i].1).collect();
+            let mut pos = visible.iter().position(|v| *v == selected).unwrap_or(0);
+            menu_tabs(ui, "settings-sections", &names, &mut pos);
+            selected = visible[pos];
         });
     // Show one selected section in a centred card beneath the shared tab bar.
     egui::CentralPanel::default().frame(Frame::none().fill(p.bg).inner_margin(Margin::symmetric(12.0, 14.0))).show(ctx, |ui| {

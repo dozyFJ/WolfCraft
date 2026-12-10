@@ -2388,7 +2388,7 @@ impl App {
                             hurt: p.survival.hurt_flash,
                             creative: s.is_creative(),
                             flying: p.body.flying,
-                            hint: if screen == Screen::Playing { hint } else { None },
+                            hint: if screen == Screen::Playing && !s.cfg.shooter { hint } else { None },
                             mining: s.interaction.mining_fraction(),
                             bow_charge: s.bow_charge,
                             weapon_reload: s.explosives.reload(),
@@ -2410,7 +2410,7 @@ impl App {
                             compact: cfg!(target_os = "android"),
                             crosshair: !(touch.seen && settings.tap_aim),
                             effects: p.effects.iter().map(|a| (format!("{} {}", a.effect.name(), wolfcraft_engine::magic::roman(a.level)), a.effect.color(), a.left)).collect(),
-                            look: if screen == Screen::Playing && settings.show_look { look_info(s) } else { None },
+                            look: if screen == Screen::Playing && settings.show_look && !s.cfg.shooter { look_info(s) } else { None },
                             goal: s.goal().map(|a| (wolfcraft_engine::items::ItemStack::new(a.icon, 1), a.desc.to_string())),
                             tip: s.first_steps().then(|| {
                                 if touch.seen {

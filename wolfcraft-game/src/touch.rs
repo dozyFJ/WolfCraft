@@ -159,7 +159,7 @@ fn button_rect(b: Btn, size: (u32, u32), hotbar: Option<(f32, f32, f32, f32)>) -
         Btn::Fly => (w - 255.0 * u, h - 85.0 * u, 36.0 * u),
         Btn::Inventory => (w - 70.0 * u, h - 50.0 * u, 34.0 * u),
         Btn::Chat | Btn::Voice | Btn::Camera | Btn::Tab | Btn::Pause => {
-            let i = ISLAND.iter().position(|x| *x == b).unwrap_or(0) as f32;
+            let i = if wolfcraft_ui::launcher::STRIKE { 0.0 } else { ISLAND.iter().position(|x| *x == b).unwrap_or(0) as f32 };
             let (x0, y, step) = island_layout(size);
             (x0 + step * (i + 0.5), y, 30.0 * u)
         }
@@ -194,6 +194,10 @@ fn hit(b: Btn, size: (u32, u32), hotbar: Option<(f32, f32, f32, f32)>, p: (f32, 
 impl TouchState {
     /// Top-bar buttons shown now.
     fn island(&self) -> &'static [Btn] {
+        if wolfcraft_ui::launcher::STRIKE {
+            // Shooter: only the menu button.
+            return &[Btn::Pause];
+        }
         if self.place_play { &ISLAND[..3] } else { &ISLAND }
     }
 
@@ -205,7 +209,7 @@ impl TouchState {
         if self.place_play {
             return b == Btn::Jump;
         }
-        b != Btn::Fly || self.creative
+        b != Btn::Fly || (self.creative && !wolfcraft_ui::launcher::STRIKE)
     }
 
     /// Handles a touch event while playing. Returns actions to apply.

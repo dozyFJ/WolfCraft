@@ -67,6 +67,8 @@ pub fn set_nearby(list: Vec<(String, String, usize, usize)>) {
 fn tabs() -> &'static [(Tab, &'static str)] {
     if is_studio_app() {
         &[(Tab::Studio, "Проекты"), (Tab::Settings, "Настройки")]
+    } else if STRIKE {
+        &[(Tab::Home, "Главная")]
     } else {
         // One app: play, build and host — settings are under the gear on top and in Профиль.
         // No separate «Редактор»: tap a mini-game card on «Сервер» to edit it.
@@ -226,7 +228,7 @@ pub fn show(ctx: &egui::Context, icons: &GuiIcons, version: &str, dark: bool, pl
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
                 icons.paint(ui.painter(), r, icon::LOGO, Color32::WHITE);
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new(if is_studio_app() { "WolfStudio" } else { "WolfCraft" }).font(bold_font(20.0)).color(p.text));
+                ui.label(egui::RichText::new(if is_studio_app() { "WolfStudio" } else if STRIKE { "Strike Arena" } else { "WolfCraft" }).font(bold_font(20.0)).color(p.text));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     if round_icon(ui, icons, &p, if dark { icon::SUN } else { icon::MOON }).on_hover_text(if dark { "Светлая тема" } else { "Тёмная тема" }).clicked() {
@@ -464,6 +466,7 @@ fn gradient(ui: &Ui, r: Rect, top: Color32, bottom: Color32) {
 
 fn home(ui: &mut Ui, icons: &GuiIcons, p: &Palette, planet: Option<&TextureHandle>, version: &str, nickname: &str, dark: bool, action: &mut MenuAction) {
     let _ = (planet, dark);
+    if !STRIKE {
     // Under the page menu: the releases first,
     section(ui, p, "Релизы", "все версии");
     egui::ScrollArea::horizontal().id_salt("launcher-releases").auto_shrink([false, true]).drag_to_scroll(true).show(ui, |ui| {
@@ -479,6 +482,7 @@ fn home(ui: &mut Ui, icons: &GuiIcons, p: &Palette, planet: Option<&TextureHandl
     for n in &NEWS {
         news_card(ui, icons, p, n);
         ui.add_space(2.0);
+    }
     }
     // and the play stack at the end: the version and «Играть».
     ui.add_space(10.0);

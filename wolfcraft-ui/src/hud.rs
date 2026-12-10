@@ -531,7 +531,7 @@ pub fn draw(ctx: &Context, icons: &GuiIcons, s: &HudState) {
     let inv_gap = 14.0;
     let slots_w = HOTBAR as f32 * slot_sz + (HOTBAR as f32 - 1.0) * gap;
     let hb_w = slots_w;
-    let total_w = slots_w + if s.compact { inv_gap + slot_sz } else { 0.0 };
+    let total_w = slots_w + if s.compact && !s.shooter { inv_gap + slot_sz } else { 0.0 };
     let left = screen.center().x - total_w / 2.0;
     // Phones: keep clear of the system gesture bar at the bottom edge.
     let bottom_gap = if s.compact { 30.0 } else { 14.0 };
@@ -552,7 +552,7 @@ pub fn draw(ctx: &Context, icons: &GuiIcons, s: &HudState) {
         }
         painter.text(Pos2::new(r.left() + 4.0, r.top() + 2.0), Align2::LEFT_TOP, (i + 1).to_string(), FontId::proportional(9.5), Color32::from_white_alpha(110));
     }
-    if s.compact {
+    if s.compact && !s.shooter {
         let r = Rect::from_min_size(Pos2::new(hotbar.right() + inv_gap, hotbar.top()), Vec2::splat(slot_sz));
         painter.rect_filled(r, Rounding::same(6.0), tile);
         painter.rect_stroke(r, Rounding::same(6.0), Stroke::new(1.5_f32, Color32::from_white_alpha(70)));

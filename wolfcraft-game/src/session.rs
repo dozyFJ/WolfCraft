@@ -866,7 +866,7 @@ impl GameSession {
             });
             // Firearms and launchers never dig: the screen is for aiming.
             let gun = self.player.inventory.held().and_then(|s| wolfcraft_engine::explosives::weapon(s.id).map(|_| s.id)).filter(|id| *id != wolfcraft_engine::items::ids::GRENADE);
-            events.extend(self.interaction.update_break(&mut self.chunks, &mut self.player, hit, input.break_held && !creature_first && gun.is_none(), dt, self.cfg.seed));
+            events.extend(self.interaction.update_break(&mut self.chunks, &mut self.player, hit, input.break_held && !creature_first && gun.is_none() && !self.cfg.shooter, dt, self.cfg.seed));
             // Automatic weapons fire while the trigger (or the finger) is held.
             if let Some(id) = gun.filter(|id| wolfcraft_engine::explosives::firearm(*id).is_some_and(|f| f.auto)) {
                 if (input.use_held || input.break_held) && !input.use_pressed && self.explosives.ready() {
@@ -5669,9 +5669,14 @@ impl GameSession {
             (ids::BULLETS, 64),
             (ids::BULLETS, 64),
         ];
+        // Weapons on the hotbar, ammunition in the hidden part of the inventory.
+        for slot in self.player.inventory.slots.iter_mut() {
+            *slot = None;
+        }
         for (i, (id, n)) in kit.iter().enumerate() {
-            if i < self.player.inventory.slots.len() {
-                self.player.inventory.slots[i] = Some(ItemStack::new(*id, *n));
+            let at = if i < 6 { i } else { 9 + (i - 6) };
+            if at < self.player.inventory.slots.len() {
+                self.player.inventory.slots[at] = Some(ItemStack::new(*id, *n));
             }
         }
         self.player.inventory.selected = 0;
@@ -5685,6 +5690,8 @@ impl GameSession {
         }
         // No creatures and no hunger in the arena.
         self.mobs.mobs.clear();
+        // Always noon.
+        self.player.world_time = 0.25 * wolfcraft_engine::player::DAY_LENGTH;
         self.player.survival.hunger = wolfcraft_engine::player::MAX_HUNGER;
         self.player.survival.saturation = wolfcraft_engine::player::MAX_HUNGER;
         if !self.ground_ready() {
