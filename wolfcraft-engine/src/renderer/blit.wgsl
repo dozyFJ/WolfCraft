@@ -2,7 +2,7 @@
 @group(0) @binding(1) var smp: sampler;
 
 // Post effects (like the PC shader packs): x, y = where the sun is on the screen (0..1),
-// z = how much of it shows (0 behind the camera or at night), w = flags (1 bloom, 2 rays).
+// z = how much of it shows (0 behind the camera or at night), w = flags (1 bloom, 2 rays, 4 sharpen).
 struct Post {
     sun: vec4<f32>,
 };
@@ -38,6 +38,18 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     var rgb = textureSampleLevel(src, smp, in.uv, 0.0).rgb;
     let flags = u32(post.sun.w + 0.5);
     let px = 1.0 / vec2<f32>(textureDimensions(src, 0));
+    if ((flags & 4u) != 0u) {
+        // The world was drawn below the screen resolution and is stretched: sharpen the edges
+        // a little so the picture does not look blurry (cheap contrast-adaptive unsharp mask).
+        let n = textureSampleLevel(src, smp, in.uv + vec2<f32>(0.0, -px.y), 0.0).rgb;
+        let so = textureSampleLevel(src, smp, in.uv + vec2<f32>(0.0, px.y), 0.0).rgb;
+        let e = textureSampleLevel(src, smp, in.uv + vec2<f32>(px.x, 0.0), 0.0).rgb;
+        let w = textureSampleLevel(src, smp, in.uv + vec2<f32>(-px.x, 0.0), 0.0).rgb;
+        let lo = min(min(n, so), min(min(e, w), rgb));
+        let hi = max(max(n, so), max(max(e, w), rgb));
+        let blur = (n + so + e + w) * 0.25;
+        rgb = clamp(rgb + (rgb - blur) * 0.75, lo, hi);
+    }
     if ((flags & 1u) != 0u) {
         // Bloom: two rings of taps around the pixel collect the light of bright neighbours.
         var glow = vec3<f32>(0.0);

@@ -1109,7 +1109,9 @@ impl WorldRenderer {
                 vis = (1.0 - ((off - 0.5) / 0.4).clamp(0.0, 1.0)) * p.day.clamp(0.0, 1.0);
             }
             let flags = ((p.fx_flags >> 4) & 3) as f32;
-            queue.write_buffer(&self.post_buf, 0, bytemuck::cast_slice(&[sx, sy, vis, if p.underwater { 0.0 } else { flags }]));
+            // 4 = sharpen the stretched picture when the world is drawn below screen size.
+            let sharpen = if self.render_scale < 0.99 { 4.0 } else { 0.0 };
+            queue.write_buffer(&self.post_buf, 0, bytemuck::cast_slice(&[sx, sy, vis, (if p.underwater { 0.0 } else { flags }) + sharpen]));
         }
         // View model: same camera orientation, its own projection (FOV) and a short far plane.
         let vm_fov = if p.viewmodel_fov_y > 0.1 { p.viewmodel_fov_y } else { p.fov_y };

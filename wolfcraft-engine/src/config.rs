@@ -329,7 +329,7 @@ pub enum ThemeMode {
 }
 
 /// Current version of the default look (see `Settings::migrate`).
-pub const STYLE_VERSION: u32 = 5;
+pub const STYLE_VERSION: u32 = 6;
 
 /// Global user settings (`settings.toml` in the data directory).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -540,6 +540,10 @@ impl Settings {
             self.texture_pack = "builtin:toon16".into();
             self.apply_shader_preset(4);
         }
+        // 6: 50% resolution made the phone picture blurry; those settings move to 75%.
+        if self.style_version < 6 && cfg!(target_os = "android") && self.render_scale <= 0.55 {
+            self.render_scale = 0.75;
+        }
         self.texture_pack = match self.texture_pack.as_str() {
             "builtin:16" => "builtin:toon16",
             "builtin:32" => "builtin:toon32",
@@ -572,6 +576,15 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blurry_half_resolution_moves_up_on_phones() {
+        let mut s: Settings = toml::from_str("style_version = 5\nrender_scale = 0.5\n").unwrap();
+        s.migrate();
+        let want = if cfg!(target_os = "android") { 0.75 } else { 0.5 };
+        assert!((s.render_scale - want).abs() < 1e-6);
+        assert_eq!(s.style_version, STYLE_VERSION);
+    }
 
     #[test]
     fn old_settings_move_to_the_cartoon_style_once() {

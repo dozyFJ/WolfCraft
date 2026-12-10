@@ -130,6 +130,22 @@ impl GpuContext {
             if lib.is_null() {
                 return;
             }
+            // Android 12+ can also be told to switch the display mode (the plain call is only a
+            // hint that many phones ignore in "smooth display" auto mode).
+            type SetFrameRateStrategy = unsafe extern "C" fn(*mut std::ffi::c_void, f32, i8, i8) -> i32;
+            let strat = unsafe { dlsym(lib, c"ANativeWindow_setFrameRateWithChangeStrategy".as_ptr()) };
+            if !strat.is_null() {
+                let set: SetFrameRateStrategy = unsafe { std::mem::transmute(strat) };
+                if let Ok(h) = self.window.window_handle() {
+                    if let RawWindowHandle::AndroidNdk(a) = h.as_raw() {
+                        // compatibility 0 = default, strategy 1 = always change the display mode.
+                        let r = unsafe { set(a.a_native_window.as_ptr(), hz as f32, 0, 1) };
+                        log::info!("refresh rate {hz} Hz requested with mode switch (result {r})");
+                    }
+                }
+                unsafe { dlclose(lib) };
+                return;
+            }
             let sym = unsafe { dlsym(lib, c"ANativeWindow_setFrameRate".as_ptr()) };
             if sym.is_null() {
                 unsafe { dlclose(lib) };

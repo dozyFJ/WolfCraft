@@ -90,6 +90,8 @@ pub struct HudState<'a> {
     pub sign_text: Option<String>,
     pub item_name: Option<(String, f32)>,
     pub show_fps: bool,
+    /// Extra FPS counter text on phones, e.g. "75% · 90 Гц" (render scale, requested refresh rate).
+    pub perf_note: String,
     pub debug: Option<&'a DebugInfo>,
     /// Facing, degrees clockwise from north (compass strip above the hotbar).
     pub compass: Option<f32>,
@@ -353,6 +355,17 @@ pub fn draw(ctx: &Context, icons: &GuiIcons, s: &HudState) {
         strip(r.right_bottom(), r.left_bottom(), ri.right_bottom(), ri.left_bottom());
         strip(r.left_bottom(), r.left_top(), ri.left_bottom(), ri.left_top());
         painter.add(egui::Shape::mesh(mesh));
+    }
+
+    // ---- Phones: a small FPS pill (the full top bar does not fit) ----
+    if s.compact && s.show_fps {
+        let text = format!("{:.0} FPS · {}", s.fps, s.perf_note);
+        let f = FontId::proportional(13.0);
+        let w = painter.layout_no_wrap(text.clone(), f.clone(), Color32::WHITE).size().x;
+        let bar = Rect::from_center_size(Pos2::new(screen.center().x, screen.top() + 18.0), Vec2::new(w + 24.0, 26.0));
+        pill(&painter, bar, &p);
+        let col = if s.fps >= 55.0 { p.success } else if s.fps >= 30.0 { p.warn } else { p.danger };
+        painter.text(bar.center(), Align2::CENTER_CENTER, &text, f, col);
     }
 
     // ---- Top bar: coordinates · FPS · time (not on phones) ----
@@ -785,6 +798,7 @@ mod tests {
                     sign_text: Some("Привет".into()),
                     item_name: Some(("Лампа".into(), 1.0)),
                     show_fps: true,
+                    perf_note: "75% · 90 Гц".into(),
                     debug: Some(&dbg),
                     compass: Some(35.0),
                     minimap: None,

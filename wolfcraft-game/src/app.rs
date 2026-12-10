@@ -2397,6 +2397,11 @@ impl App {
                             sign_text: None,
                             item_name: s.item_name.clone(),
                             show_fps: settings.show_fps,
+                            perf_note: if cfg!(target_os = "android") {
+                                format!("{:.0}% · {} Гц", settings.render_scale * 100.0, settings.refresh_rate)
+                            } else {
+                                format!("{:.0}%", settings.render_scale * 100.0)
+                            },
                             debug: debug_info.as_ref(),
                             compass: Some(compass_bearing(p.heading, p.up()) as f32),
                             minimap: if studio.is_some() { None } else { minimap_tex },
