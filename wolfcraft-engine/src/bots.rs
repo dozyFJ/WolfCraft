@@ -75,6 +75,9 @@ pub struct Bot {
     target: Option<Target>,
     respawn: f32,
     slot: usize,
+    /// Next waypoint on the way to an enemy that cannot be seen, and when to pick it again.
+    hop: Option<DVec3>,
+    hop_t: f32,
 }
 
 /// A shot for the game to draw (tracer) and play.
@@ -106,6 +109,9 @@ pub struct BotMatch {
     pub player_kills: u32,
     pub player_deaths: u32,
     center: DVec3,
+    /// The map's two axes along the ground (local `di` and `dj`).
+    axes: (DVec3, DVec3),
+    nav: crate::arena::Nav,
     rng: u64,
     /// The next bot to be heard/seen shooting in a Teams game is not needed; kept for tests.
     pub elapsed: f32,
@@ -124,7 +130,18 @@ fn line_clear(world: &impl Voxels, a: DVec3, b: DVec3) -> bool {
 impl BotMatch {
     /// A new match around `center` (the player's spawn, feet position).
     pub fn new(mode: Mode, center: DVec3, seed: u64) -> Self {
-        let mut m = Self { mode, bots: Vec::new(), player_team: 0, score: [0, 0], player_kills: 0, player_deaths: 0, center, rng: splitmix(seed ^ 0xB075), elapsed: 0.0 };
+        let up = up_at(center);
+        let helper = if up.y.abs() < 0.9 { DVec3::Y } else { DVec3::X };
+        let a = tangent(helper, up).normalize();
+        Self::with_axes(mode, center, a, up.cross(a), seed)
+    }
+
+    /// A match on the map whose middle is `center` and whose long side runs along `a`
+    /// (`b` across), both along the ground.
+    pub fn with_axes(mode: Mode, center: DVec3, a: DVec3, b: DVec3, seed: u64) -> Self {
+        let up = up_at(center);
+        let (a, b) = (tangent(a, up).normalize_or_zero(), tangent(b, up).normalize_or_zero());
+        let mut m = Self { mode, bots: Vec::new(), player_team: 0, score: [0, 0], player_kills: 0, player_deaths: 0, center, axes: (a, b), nav: crate::arena::Nav::new(), rng: splitmix(seed ^ 0xB075), elapsed: 0.0 };
         let (n, per_team) = match mode {
             // The player plus 4 allies against 5.
             Mode::Teams => (9, 5),
@@ -158,6 +175,8 @@ impl BotMatch {
                 target: None,
                 respawn: 0.0,
                 slot: i,
+                hop: None,
+                hop_t: 0.0,
             });
             let at = m.spawn_point(i, team);
             m.bots[i].body = Body::new(at);
@@ -171,32 +190,40 @@ impl BotMatch {
     }
 
     fn basis(&self) -> (DVec3, DVec3, DVec3) {
-        let up = up_at(self.center);
-        let helper = if up.y.abs() < 0.9 { DVec3::Y } else { DVec3::X };
-        let a = tangent(helper, up).normalize();
-        (a, up.cross(a), up)
+        (self.axes.0, self.axes.1, up_at(self.center))
     }
 
-    /// A spawn spot a few blocks above the arena floor: teams on opposite sides, free-for-all spread round.
-    fn spawn_point(&mut self, slot: usize, team: u8) -> DVec3 {
+    /// Map position (di, dj) as a point a little above the floor.
+    fn at_local(&self, di: f64, dj: f64, lift: f64) -> DVec3 {
         let (a, b, up) = self.basis();
-        let (ang, r) = match self.mode {
-            Mode::Teams => {
-                let side = if team == 0 { std::f64::consts::PI } else { 0.0 };
-                (side + (self.rand() - 0.5) * 1.1, 17.0 + self.rand() * 5.0)
-            }
-            Mode::FreeForAll => (slot as f64 * std::f64::consts::TAU / 7.0 + self.rand() * 0.4, 14.0 + self.rand() * 8.0),
-        };
-        self.center + (a * ang.cos() + b * ang.sin()) * r + up * 2.5
+        self.center + a * di + b * dj + up * lift
     }
 
-    /// Where the player (re)appears in Teams mode: with the team, behind the allies.
+    fn to_local(&self, p: DVec3) -> (f64, f64) {
+        let (a, b, _) = self.basis();
+        ((p - self.center).dot(a), (p - self.center).dot(b))
+    }
+
+    /// A spawn spot: teams at their own ends of the map (spread across the base), free-for-all
+    /// at fixed open places all over the map.
+    fn spawn_point(&mut self, slot: usize, team: u8) -> DVec3 {
+        const FFA: [(f64, f64); 8] = [(-29.0, 6.0), (29.0, -6.0), (-10.0, 14.0), (10.0, -14.0), (14.0, 15.0), (-14.0, -15.0), (16.0, 0.0), (0.0, -3.0)];
+        let (di, dj) = match self.mode {
+            Mode::Teams => {
+                let end = if team == 0 { -1.0 } else { 1.0 };
+                (end * (crate::arena::BASE + self.rand() * 2.0), (self.rand() - 0.5) * 18.0)
+            }
+            Mode::FreeForAll => FFA[slot % FFA.len()],
+        };
+        self.at_local(di, dj, 2.5)
+    }
+
+    /// Where the player (re)appears: in the own base (Teams) or in the middle lane (free-for-all).
     pub fn player_spawn(&self) -> Option<DVec3> {
-        if self.mode != Mode::Teams {
-            return None;
-        }
-        let (a, _, up) = self.basis();
-        Some(self.center - a * 14.0 + up * 1.5)
+        Some(match self.mode {
+            Mode::Teams => self.at_local(-crate::arena::BASE, 0.0, 1.5),
+            Mode::FreeForAll => self.at_local(-16.0, 0.0, 1.5),
+        })
     }
 
     /// Target centres for the player's bullets, aligned with `bots` (dead ones far away).
@@ -390,8 +417,22 @@ impl BotMatch {
                 self.bots[i].strafe = if self.rand() < 0.5 { 1.0 } else { -1.0 };
             }
             let side = up.cross(dir) * self.bots[i].strafe;
+            // An enemy behind a wall: walk the map's waypoints towards it.
+            self.bots[i].hop_t -= dt;
+            if seen {
+                self.bots[i].hop = None;
+            } else if self.bots[i].hop_t <= 0.0 {
+                self.bots[i].hop_t = 0.25;
+                let (a, b, _) = self.basis();
+                let h = self.nav.hop(self.to_local(me), self.to_local(tpos));
+                self.bots[i].hop = Some(self.center + a * h.0 + b * h.1);
+            }
+            let chase = match (seen, self.bots[i].hop) {
+                (false, Some(h)) => tangent(h - me, up).normalize_or_zero(),
+                _ => dir,
+            };
             let wish = if !seen || dist > 18.0 {
-                dir
+                chase
             } else if dist < 6.0 {
                 -dir * 0.7 + side * 0.7
             } else {
@@ -405,8 +446,9 @@ impl BotMatch {
                 self.bots[i].body.vel += up * 7.5;
                 self.bots[i].body.on_ground = false;
             }
-            if dir.length_squared() > 0.1 {
-                self.bots[i].heading = dir;
+            let face = if seen { dir } else { chase };
+            if face.length_squared() > 0.1 {
+                self.bots[i].heading = face;
             }
             let b = &mut self.bots[i];
             let moving = wish.length_squared() > 0.0;

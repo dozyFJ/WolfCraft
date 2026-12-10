@@ -511,8 +511,9 @@ impl GameSession {
         if s.cfg.shooter {
             // No creatures: the enemies are bots. No hunger either.
             s.mobs.spawning = false;
-            s.shooter_built = s.dir.join("arena.done").exists();
-            s.shooter_center = std::fs::read_to_string(s.dir.join("arena.done")).ok().and_then(|t| {
+            s.shooter_built = s.dir.join("arena2.done").exists();
+            s.explosives.terrain_proof = true;
+            s.shooter_center = std::fs::read_to_string(s.dir.join("arena2.done")).ok().and_then(|t| {
                 let v: Vec<f64> = t.split_whitespace().filter_map(|x| x.parse().ok()).collect();
                 (v.len() == 3).then(|| DVec3::new(v[0], v[1], v[2]))
             });
@@ -5699,15 +5700,15 @@ impl GameSession {
         }
         if !self.shooter_built {
             self.shooter_built = true;
-            let p = self.player.body.pos;
+            let p = self.build_shooter_cover();
             self.shooter_center = Some(p);
-            self.build_shooter_cover();
-            let _ = std::fs::write(self.dir.join("arena.done"), format!("{} {} {}", p.x, p.y, p.z));
+            let _ = std::fs::write(self.dir.join("arena2.done"), format!("{} {} {}", p.x, p.y, p.z));
         }
         let center = *self.shooter_center.get_or_insert(self.player.body.pos);
         if self.bots.is_none() {
             let mode = if self.cfg.shooter_mode == 1 { Mode::FreeForAll } else { Mode::Teams };
-            let m = BotMatch::new(mode, center, self.cfg.seed);
+            let (a, b) = self.shooter_axes(center);
+            let m = BotMatch::with_axes(mode, center, a, b, self.cfg.seed);
             if let Some(at) = m.player_spawn() {
                 self.teleport(at);
             }
@@ -5768,80 +5769,57 @@ impl GameSession {
         self.bots.as_ref().and_then(|b| b.player_spawn())
     }
 
-    /// A round arena around the spawn: a wall with gates, crates, pillars and low walls to hide
-    /// behind, a tower in the middle.
-    fn build_shooter_cover(&mut self) {
+    /// The two ground directions of the map's grid at `center` (`di` along the long side).
+    fn shooter_axes(&self, center: DVec3) -> (DVec3, DVec3) {
+        let g = self.chunks.grid();
+        let mid = g.world_to_cell(center);
+        let c0 = g.cell_center(mid);
+        let dir = |di: i32, dj: i32, fallback: DVec3| {
+            g.offset(mid, di, dj, 0).map(|c| g.cell_center(c) - c0).filter(|d| d.length_squared() > 0.25).unwrap_or(fallback)
+        };
+        let up = wolfcraft_engine::physics::up_at(center);
+        let helper = if up.y.abs() < 0.9 { DVec3::Y } else { DVec3::X };
+        let fa = (helper - up * helper.dot(up)).normalize_or_zero();
+        (dir(1, 0, fa), dir(0, 1, up.cross(fa)))
+    }
+
+    /// Builds the map «Форпост» (see `wolfcraft_engine::arena`) around the spawn and returns its
+    /// middle. Whatever stood there before (an older arena) is cleared first.
+    fn build_shooter_cover(&mut self) -> DVec3 {
         use wolfcraft_engine::block::Block as B;
         let g = self.chunks.grid();
         let mid = g.world_to_cell(self.player.body.pos);
-        let mut cells = Vec::new();
-        let mut put = |di: i32, dj: i32, dk: i32, b: B| {
+        let center = g.cell_center(mid);
+        let mut want: std::collections::HashMap<(i32, i32, i32), B> = std::collections::HashMap::new();
+        for di in -(wolfcraft_engine::arena::LEN + 4)..=(wolfcraft_engine::arena::LEN + 4) {
+            for dj in -(wolfcraft_engine::arena::WID + 4)..=(wolfcraft_engine::arena::WID + 4) {
+                for dk in 0..10 {
+                    want.insert((di, dj, dk), B::Air);
+                }
+            }
+        }
+        // The old round arena was wider than the new map's sides: clear its ring too.
+        for di in -34..=34 {
+            for dj in -34..=34 {
+                let d2 = di * di + dj * dj;
+                if d2 >= 28 * 28 && d2 <= 33 * 33 {
+                    for dk in 0..6 {
+                        want.entry((di, dj, dk)).or_insert(B::Air);
+                    }
+                }
+            }
+        }
+        for (di, dj, dk, b) in wolfcraft_engine::arena::layout() {
+            want.insert((di, dj, dk), b);
+        }
+        let mut cells = Vec::with_capacity(want.len());
+        for ((di, dj, dk), b) in want {
             if let Some(c) = g.offset(mid, di, dj, dk) {
                 cells.push((c, b));
             }
-        };
-        const R: i32 = 30;
-        for di in -R..=R {
-            for dj in -R..=R {
-                let d2 = di * di + dj * dj;
-                if d2 > R * R + R || d2 < (R - 1) * (R - 1) {
-                    continue;
-                }
-                let gate = di.abs() <= 2 || dj.abs() <= 2;
-                for dk in 0..5 {
-                    if !(gate && dk < 3) {
-                        put(di, dj, dk, if dk == 4 { B::SmoothStone } else { B::StoneBricks });
-                    }
-                }
-            }
-        }
-        // Scattered cover, the same for one world (seeded).
-        let mut h = self.cfg.seed ^ 0xA7E4A;
-        let mut rnd = |n: i32| {
-            h ^= h << 13;
-            h ^= h >> 7;
-            h ^= h << 17;
-            (h % n as u64) as i32
-        };
-        for _ in 0..36 {
-            let (di, dj) = (rnd(2 * R - 8) - (R - 4), rnd(2 * R - 8) - (R - 4));
-            if di.abs() < 5 && dj.abs() < 5 {
-                continue;
-            }
-            match rnd(3) {
-                // Crate 2×2×2.
-                0 => {
-                    for (a, b, k) in [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0), (0, 0, 1), (1, 0, 1), (0, 1, 1), (1, 1, 1)] {
-                        put(di + a, dj + b, k, B::OakPlanks);
-                    }
-                }
-                // Pillar.
-                1 => {
-                    for k in 0..4 {
-                        put(di, dj, k, B::Cobblestone);
-                    }
-                }
-                // Low wall.
-                _ => {
-                    let along = rnd(2) == 0;
-                    for s in -2..=2 {
-                        let (a, b) = if along { (s, 0) } else { (0, s) };
-                        put(di + a, dj + b, 0, B::Bricks);
-                        put(di + a, dj + b, 1, B::Bricks);
-                    }
-                }
-            }
-        }
-        // Tower in the middle, a little off the spawn: a ladder of blocks up the side.
-        for k in 0..6 {
-            for (a, b) in [(6, 6), (7, 6), (6, 7), (7, 7)] {
-                put(a, b, k, B::StoneBricks);
-            }
-        }
-        for k in 0..6 {
-            put(5, 6 + (k % 2), k, if k % 2 == 0 { B::OakPlanks } else { B::Air });
         }
         let _ = crate::worldedit::apply(self, cells);
+        center
     }
 
     /// The ritual of revival at an altar, about six seconds:

@@ -143,6 +143,8 @@ pub struct Explosives {
     pub shots: Vec<Shot>,
     /// Bullet hits since the last `take_hits` (the session hurts creatures and shows sparks).
     pub hits: Vec<BulletHit>,
+    /// Blasts hurt but do not break blocks (Strike Arena: the map stays whole).
+    pub terrain_proof: bool,
     cooldown: f32,
     /// Cooldown of the last shot (for the reload animation).
     last_cooldown: f32,
@@ -151,7 +153,7 @@ pub struct Explosives {
 
 impl Explosives {
     pub fn new(seed: u64) -> Self {
-        Self { lit: Vec::new(), shots: Vec::new(), hits: Vec::new(), cooldown: 0.0, last_cooldown: 0.0, rng: splitmix(seed ^ 0xB00F) }
+        Self { lit: Vec::new(), shots: Vec::new(), hits: Vec::new(), terrain_proof: false, cooldown: 0.0, last_cooldown: 0.0, rng: splitmix(seed ^ 0xB00F) }
     }
 
     fn rand(&mut self) -> f64 {
@@ -305,6 +307,9 @@ impl Explosives {
 
     /// Removes the blocks around a blast. Dynamite caught in it is lit with a short fuse.
     fn explode(&mut self, world: &mut impl WorldEdit, blast: Blast, broken: &mut Vec<(Cell, Block)>) {
+        if self.terrain_proof {
+            return;
+        }
         let r = blast.power as f64;
         let steps = (r / 0.5).ceil() as i32;
         let mut seen: HashSet<Cell> = HashSet::new();
@@ -535,6 +540,26 @@ mod tests {
         }
         assert_eq!(blasts.len(), 1);
         assert!(e.shots.is_empty());
+    }
+
+    #[test]
+    fn terrain_proof_blasts_still_go_off_but_break_nothing() {
+        let (mut w, _) = world();
+        let start = w.grid.cell_center(Cell::new(4, 15, 15, 60));
+        let down = -up_at(start);
+        let mut e = Explosives::new(5);
+        e.terrain_proof = true;
+        e.fire(ShotKind::Rocket, start, down, 45.0, 1.5);
+        let before = w.blocks.len();
+        let (mut blasts, mut broken) = (0, 0);
+        for _ in 0..60 {
+            let (b, k) = e.update(&mut w, &[], 1.0 / 60.0);
+            blasts += b.len();
+            broken += k.len();
+        }
+        assert_eq!(blasts, 1, "the rocket still explodes (it hurts bots)");
+        assert_eq!(broken, 0);
+        assert_eq!(w.blocks.len(), before);
     }
 
     #[test]
