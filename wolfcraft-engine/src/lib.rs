@@ -37,4 +37,5 @@ pub mod worldgen;
 
 pub mod construction;
 pub mod bosses;
+pub mod bots;
 pub mod storage_bank;

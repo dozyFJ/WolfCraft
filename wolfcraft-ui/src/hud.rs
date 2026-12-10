@@ -92,6 +92,9 @@ pub struct HudState<'a> {
     pub show_fps: bool,
     /// Extra FPS counter text on phones, e.g. "75% · 90 Гц" (render scale, requested refresh rate).
     pub perf_note: String,
+    /// Strike Arena: one health bar instead of hearts, hunger and XP; the match score line.
+    pub shooter: bool,
+    pub shooter_score: String,
     pub debug: Option<&'a DebugInfo>,
     /// Facing, degrees clockwise from north (compass strip above the hotbar).
     pub compass: Option<f32>,
@@ -368,6 +371,15 @@ pub fn draw(ctx: &Context, icons: &GuiIcons, s: &HudState) {
         painter.text(bar.center(), Align2::CENTER_CENTER, &text, f, col);
     }
 
+    // ---- Strike Arena: match score under the top island ----
+    if s.shooter && !s.shooter_score.is_empty() {
+        let f = FontId::proportional(14.0);
+        let w = painter.layout_no_wrap(s.shooter_score.clone(), f.clone(), Color32::WHITE).size().x;
+        let bar = Rect::from_min_size(Pos2::new(screen.left() + 30.0, screen.top() + 96.0), Vec2::new(w + 28.0, 28.0));
+        pill(&painter, bar, &p);
+        painter.text(bar.center(), Align2::CENTER_CENTER, &s.shooter_score, f, Color32::WHITE);
+    }
+
     // ---- Top bar: coordinates · FPS · time (not on phones) ----
     if !s.compact {
     let text = format!("X {:.0}   Y {:.0}   Z {:.0}", s.coords[0], s.coords[1], s.coords[2]);
@@ -555,7 +567,19 @@ pub fn draw(ctx: &Context, icons: &GuiIcons, s: &HudState) {
     let xp = Rect::from_min_size(Pos2::new(hotbar.left() + 4.0, xp_y - 5.0), Vec2::new(hb_w - 8.0, 6.0));
     // Top edge of everything drawn above the hotbar; compass / item name go above it.
     let mut stack_top = hotbar.top() - 10.0;
-    if !s.creative {
+    if s.shooter && !s.creative {
+        // Shooter: a single health bar (CS style), no hunger and no XP.
+        let frac = (s.health / 20.0).clamp(0.0, 1.0);
+        let bar = Rect::from_min_size(Pos2::new(hotbar.left(), hotbar.top() - 32.0), Vec2::new(hb_w, 20.0));
+        painter.rect_filled(bar, Rounding::same(10.0), Color32::from_black_alpha(150));
+        let col = Color32::from_rgb((230.0 - 150.0 * frac) as u8, (70.0 + 140.0 * frac) as u8, 60);
+        if frac > 0.0 {
+            painter.rect_filled(Rect::from_min_size(bar.min, Vec2::new((bar.width() * frac).max(20.0), bar.height())), Rounding::same(10.0), col);
+        }
+        painter.rect_stroke(bar, Rounding::same(10.0), Stroke::new(1.5_f32, Color32::from_white_alpha(90)));
+        painter.text(bar.center(), Align2::CENTER_CENTER, format!("{} HP", (s.health * 5.0).ceil().max(0.0) as i32), bold_font(13.0), Color32::WHITE);
+        stack_top = bar.top() - 6.0;
+    } else if !s.creative {
         painter.rect_filled(xp, Rounding::same(6.0), p.surface_hi.gamma_multiply(0.9));
         painter.rect_filled(Rect::from_min_size(xp.min, Vec2::new(xp.width() * s.xp_progress.clamp(0.0, 1.0), 6.0)), Rounding::same(6.0), Color32::from_rgb(150, 230, 60));
         if s.xp_level > 0 {
@@ -799,6 +823,8 @@ mod tests {
                     item_name: Some(("Лампа".into(), 1.0)),
                     show_fps: true,
                     perf_note: "75% · 90 Гц".into(),
+                    shooter: false,
+                    shooter_score: String::new(),
                     debug: Some(&dbg),
                     compass: Some(35.0),
                     minimap: None,

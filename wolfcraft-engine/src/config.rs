@@ -189,6 +189,9 @@ pub struct WorldConfig {
     /// Strike Arena: a shooter arena (cover, loadout, waves of enemies, kill count).
     #[serde(default)]
     pub shooter: bool,
+    /// Strike Arena match: 0 teams (you and bots against bots), 1 every one for themselves.
+    #[serde(default)]
+    pub shooter_mode: u8,
 }
 
 fn first_save_format() -> u32 {
@@ -217,6 +220,7 @@ impl WorldConfig {
             shape: PlanetShape::Sphere,
             studio_project: false,
             shooter: false,
+            shooter_mode: 0,
         }
     }
 

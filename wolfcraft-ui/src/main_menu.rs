@@ -47,7 +47,7 @@ pub enum MenuAction {
     /// World list opened straight on "Игра по сети → Рядом".
     OpenNetwork,
     /// Strike Arena: straight into the arena (made the first time).
-    QuickMatch,
+    QuickMatch(u8),
 }
 
 pub struct WorldEntry {

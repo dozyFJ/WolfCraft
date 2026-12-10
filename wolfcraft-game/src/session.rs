@@ -238,6 +238,10 @@ pub struct GameSession {
     /// Strike Arena: cover is built (once per world), kills already announced.
     shooter_built: bool,
     shooter_shown: u32,
+    /// Strike Arena: the running bot match, the arena centre and the pause before a new match.
+    pub bots: Option<wolfcraft_engine::bots::BotMatch>,
+    shooter_center: Option<DVec3>,
+    shooter_reset: f32,
     /// Bow draw 0..1 while the use button is held with a bow.
     /// The player is asleep in a bed or sits on a chair (drawn in third person, cannot walk).
     pub rest: Option<Rest>,
@@ -447,6 +451,9 @@ impl GameSession {
             arena_dead_seen: false,
             shooter_built: false,
             shooter_shown: 0,
+            bots: None,
+            shooter_center: None,
+            shooter_reset: 0.0,
             rest: None,
             bow_charge: 0.0,
             bow_arrow: None,
@@ -502,9 +509,13 @@ impl GameSession {
         s.mobs.spawning = s.cfg.world_type != wolfcraft_engine::config::WorldType::Baseplate;
         // Strike Arena: enemies all the time, the full arsenal in hand.
         if s.cfg.shooter {
-            s.mobs.spawning = true;
-            s.mobs.shooter = true;
+            // No creatures: the enemies are bots. No hunger either.
+            s.mobs.spawning = false;
             s.shooter_built = s.dir.join("arena.done").exists();
+            s.shooter_center = std::fs::read_to_string(s.dir.join("arena.done")).ok().and_then(|t| {
+                let v: Vec<f64> = t.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                (v.len() == 3).then(|| DVec3::new(v[0], v[1], v[2]))
+            });
             s.shooter_loadout();
         }
         s.storage_bank=wolfcraft_engine::storage_bank::StorageBank::load(&s.dir.join("storage_bank.bin"));
@@ -732,7 +743,7 @@ impl GameSession {
             && (self.player.inventory.held().is_none() || Interaction::bridge_block(&self.player).is_some());
         let bridge_placing = bridging && Interaction::bridge_block(&self.player).is_some();
         // Physics, split into steps of at most 1/30 s.
-        self.tick_shooter();
+        self.tick_shooter(dt);
         if self.rocket.is_some() {
             self.tick_rocket(dt);
         } else if self.ground_ready() && !self.player.survival.dead && !resting && self.riding.is_none() {
@@ -1576,7 +1587,11 @@ impl GameSession {
             }
         }
 
-        let targets: Vec<DVec3> = self.mobs.mobs.iter().map(|m| m.centre()).collect();
+        let mut targets: Vec<DVec3> = self.mobs.mobs.iter().map(|m| m.centre()).collect();
+        let bot_base = targets.len();
+        if let Some(bm) = &self.bots {
+            targets.extend(bm.centres());
+        }
         let (blasts, broken) = self.explosives.update(&mut self.chunks, &targets, dt);
         // Bullets: creatures take the damage, walls get a puff of dust and sparks.
         for h in std::mem::take(&mut self.explosives.hits) {
@@ -1591,6 +1606,18 @@ impl GameSession {
                             self.drops.pop_from_block(drop, at);
                         }
                         self.player.survival.add_xp(if kind.hostile() { 5 } else { 1 });
+                    }
+                }
+                Some(i) if self.bots.is_some() && i >= bot_base => {
+                    // A bot: teammates are immune, others take the damage.
+                    let nick = self.nickname.clone();
+                    let r = self.bots.as_mut().and_then(|bm| bm.hit_by_player(i - bot_base, h.damage, &nick));
+                    events.push(InteractionEvent::BulletHit { at: h.pos, creature: r.is_some() });
+                    if r.is_some() {
+                        self.damage_popup(h.pos, h.damage);
+                    }
+                    if let Some(Some(line)) = r {
+                        self.item_name = Some((line, 2.5));
                     }
                 }
                 _ => {
@@ -1635,6 +1662,13 @@ impl GameSession {
         let _ = n_broken;
         for b in blasts {
             events.push(InteractionEvent::Exploded { at: b.pos, power: b.power });
+            if self.bots.is_some() {
+                let nick = self.nickname.clone();
+                let lines = self.bots.as_mut().map(|bm| bm.blast(b.pos, 6.0 + b.power as f64 * 0.5, 14.0, &nick)).unwrap_or_default();
+                if let Some(l) = lines.last() {
+                    self.item_name = Some((l.clone(), 2.5));
+                }
+            }
             // A fallen star leaves its glowing core at the bottom of the crater.
             if b.power >= wolfcraft_engine::explosives::STAR_POWER {
                 self.shake = self.shake.max(0.7);
@@ -5643,20 +5677,88 @@ impl GameSession {
         self.player.inventory.selected = 0;
     }
 
-    /// Strike Arena: builds the cover once the ground is there, announces kills.
-    fn tick_shooter(&mut self) {
+    /// Strike Arena: builds the cover once the ground is there, runs the bot match.
+    fn tick_shooter(&mut self, dt: f32) {
+        use wolfcraft_engine::bots::{BotMatch, Mode};
         if !self.cfg.shooter {
             return;
         }
-        if !self.shooter_built && self.ground_ready() {
+        // No creatures and no hunger in the arena.
+        self.mobs.mobs.clear();
+        self.player.survival.hunger = wolfcraft_engine::player::MAX_HUNGER;
+        self.player.survival.saturation = wolfcraft_engine::player::MAX_HUNGER;
+        if !self.ground_ready() {
+            return;
+        }
+        if !self.shooter_built {
             self.shooter_built = true;
+            let p = self.player.body.pos;
+            self.shooter_center = Some(p);
             self.build_shooter_cover();
-            let _ = std::fs::write(self.dir.join("arena.done"), "1");
+            let _ = std::fs::write(self.dir.join("arena.done"), format!("{} {} {}", p.x, p.y, p.z));
         }
-        if self.mobs.kills != self.shooter_shown {
-            self.shooter_shown = self.mobs.kills;
-            self.item_name = Some((format!("Убийств: {}", self.mobs.kills), 2.0));
+        let center = *self.shooter_center.get_or_insert(self.player.body.pos);
+        if self.bots.is_none() {
+            let mode = if self.cfg.shooter_mode == 1 { Mode::FreeForAll } else { Mode::Teams };
+            let m = BotMatch::new(mode, center, self.cfg.seed);
+            if let Some(at) = m.player_spawn() {
+                self.teleport(at);
+            }
+            self.bots = Some(m);
         }
+        let Some(mut bm) = self.bots.take() else { return };
+        let me = self.player.body.pos;
+        let alive = !self.player.survival.dead;
+        let ev = bm.update(&self.chunks, me, alive, dt.min(0.1));
+        let nick = self.nickname.clone();
+        for (bi, dmg) in &ev.player_hits {
+            if self.player.survival.dead || self.player.is_creative() {
+                break;
+            }
+            self.player.damage(*dmg, self.cfg.difficulty);
+            self.flash = Some(([1.0, 0.15, 0.1], 0.25));
+            self.shake = self.shake.max(0.3);
+            if self.player.survival.dead {
+                if let Some(line) = bm.player_died(Some(*bi), &nick) {
+                    self.item_name = Some((line, 3.0));
+                }
+            }
+        }
+        // Tracers: a short streak of glow from the muzzle to the target.
+        for t in &ev.tracers {
+            let d = t.to - t.from;
+            let n = 7;
+            for k in 1..=n {
+                let p = t.from + d * (k as f64 / n as f64);
+                self.mobs.fx_glow(p, DVec3::ZERO, [1.0, 0.9, 0.5], 0.05, 0.09, wolfcraft_engine::mobs::FxKind::Rise);
+            }
+        }
+        if let Some(line) = ev.feed.last() {
+            self.item_name = Some((line.clone(), 2.5));
+        }
+        if let Some(w) = &ev.winner {
+            if self.shooter_reset <= 0.0 {
+                self.shooter_reset = 6.0;
+                self.title = Some((w.clone(), "Новая игра через несколько секунд".into(), 5.0));
+            }
+        }
+        if self.shooter_reset > 0.0 {
+            self.shooter_reset -= dt;
+            if self.shooter_reset <= 0.0 {
+                bm.reset();
+                self.player.respawn();
+                self.shooter_loadout();
+                if let Some(at) = bm.player_spawn() {
+                    self.teleport(at);
+                }
+            }
+        }
+        self.bots = Some(bm);
+    }
+
+    /// Where a respawning player appears (Teams: with the team).
+    pub fn shooter_respawn_spot(&self) -> Option<DVec3> {
+        self.bots.as_ref().and_then(|b| b.player_spawn())
     }
 
     /// A round arena around the spawn: a wall with gates, crates, pillars and low walls to hide

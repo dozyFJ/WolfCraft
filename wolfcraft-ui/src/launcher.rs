@@ -581,6 +581,18 @@ fn play_banner(ui: &mut Ui, icons: &GuiIcons, p: &Palette, version: &str, nickna
     let row = Rect::from_min_max(Pos2::new(x, rect.bottom() - 92.0), Pos2::new(rect.right() - 18.0, rect.bottom() - 14.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::top_down(egui::Align::Min)));
     child.spacing_mut().item_spacing.y = 8.0;
+    if STRIKE {
+        // Strike Arena: pick the match, no version box.
+        for (label, mode) in [("Команды: вы и боты против ботов", 0u8), ("Каждый сам за себя", 1u8)] {
+            let (br, resp) = child.allocate_exact_size(Vec2::new(row.width(), 35.0), Sense::click());
+            gloss_capsule(&child, br, if resp.is_pointer_button_down_on() { Color32::from_rgb(52, 150, 48) } else { Color32::from_rgb(62, 172, 56) });
+            shadow_text(child.painter(), br.center(), Align2::CENTER_CENTER, label, bold_font(16.0), Color32::WHITE);
+            if resp.clicked() {
+                *action = MenuAction::QuickMatch(mode);
+            }
+        }
+        return;
+    }
     // The version box as dark glass inside the banner.
     {
         let v = &mut child.visuals_mut().widgets;
@@ -608,7 +620,7 @@ fn play_banner(ui: &mut Ui, icons: &GuiIcons, p: &Palette, version: &str, nickna
     icons.paint(child.painter(), Rect::from_min_size(Pos2::new(gx, br.center().y - 9.0), Vec2::splat(18.0)), icon::PLAY, Color32::WHITE);
     shadow_text(child.painter(), Pos2::new(gx + 28.0, br.center().y), Align2::LEFT_CENTER, if STRIKE { "В бой" } else { "Играть" }, bold_font(18.0), Color32::WHITE);
     if resp.clicked() {
-        *action = if STRIKE { MenuAction::QuickMatch } else { MenuAction::LaunchVersion(version.to_string()) };
+        *action = MenuAction::LaunchVersion(version.to_string());
     }
 }
 

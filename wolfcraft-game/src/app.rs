@@ -2397,6 +2397,8 @@ impl App {
                             sign_text: None,
                             item_name: s.item_name.clone(),
                             show_fps: settings.show_fps,
+                            shooter: s.cfg.shooter,
+                            shooter_score: s.bots.as_ref().map(|b| b.score_line()).unwrap_or_default(),
                             perf_note: if cfg!(target_os = "android") {
                                 format!("{:.0}% · {} Гц", settings.render_scale * 100.0, settings.refresh_rate)
                             } else {
@@ -3124,6 +3126,28 @@ impl App {
                     model_verts.extend(build_player_model(&pose, cam.eye));
                     if s.player.inventory.armor[1].is_some_and(|w|w.id==wolfcraft_engine::items::ids::WINGS) {model_verts.extend(wolfcraft_engine::renderer::model::build_wings(&pose,cam.eye,s.player.gliding));}
                 }
+                // Strike Arena bots: drawn with the player model, a gun in hand.
+                if let Some(bm) = &s.bots {
+                    for b in bm.bots.iter().filter(|b| b.alive) {
+                        let pose = PlayerPose {
+                            feet: b.body.pos,
+                            heading: b.heading,
+                            up: wolfcraft_engine::physics::up_at(b.body.pos),
+                            pitch: 0.0,
+                            phase: b.phase,
+                            amount: b.amount,
+                            sneaking: false,
+                            swimming: false,
+                            rest: 0,
+                            skin: b.skin,
+                            attack: 0.0,
+                            held: wolfcraft_engine::renderer::model::Held::Gun(b.gun.model),
+                            armor: [None; 4],
+                            shield: false,
+                        };
+                        model_verts.extend(build_player_model(&pose, cam.eye));
+                    }
+                }
                 // Other players of the server (same dimension only).
                 for rp in self.net_players.iter().filter(|rp| rp.hell == s.hell) {
                     let pos = glam::DVec3::from_array(rp.pos);
@@ -3725,11 +3749,15 @@ impl App {
                 }
             }
             MenuAction::CreateWorld(cfg) => self.start_load(*cfg, true),
-            MenuAction::QuickMatch => {
+            MenuAction::QuickMatch(mode) => {
                 // The arena world: reuse it if it exists, else make a flat one.
                 if let Some(w) = self.worlds.iter().find(|w| w.cfg.shooter) {
-                    let id = w.cfg.id.clone();
-                    self.handle_action(MenuAction::PlayWorld(id), gfx);
+                    let mut cfg = w.cfg.clone();
+                    cfg.shooter_mode = mode;
+                    self.studio = None;
+                    self.studio_world = None;
+                    self.net = None;
+                    self.start_load(cfg, false);
                 } else {
                     let mut cfg = WorldConfig::new("Арена", splitmix(self.random_seed ^ platform::unix_now()) % 1_000_000_000);
                     cfg.world_type = wolfcraft_engine::config::WorldType::Baseplate;
@@ -3738,6 +3766,7 @@ impl App {
                     cfg.structures = false;
                     cfg.size = wolfcraft_engine::config::PlanetSize::Small;
                     cfg.shooter = true;
+                    cfg.shooter_mode = mode;
                     self.start_load(cfg, true);
                 }
             }
@@ -3763,6 +3792,9 @@ impl App {
                         s.player.respawn();
                         if s.cfg.shooter {
                             s.shooter_loadout();
+                            if let Some(at) = s.shooter_respawn_spot() {
+                                s.teleport(at);
+                            }
                         }
                     }
                 }
