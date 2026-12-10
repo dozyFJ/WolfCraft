@@ -295,6 +295,9 @@ pub fn skin_colors(i: u8) -> ([f32; 3], [f32; 3], [f32; 3], [f32; 3], [f32; 3]) 
         3 => ([0.98, 0.84, 0.74], [0.95, 0.55, 0.78], [0.62, 0.42, 0.90], [0.52, 0.34, 0.80], [0.30, 0.30, 0.52]),
         4 => ([0.74, 0.52, 0.38], [0.98, 0.80, 0.30], [1.0, 0.70, 0.18], [0.92, 0.58, 0.12], [0.22, 0.42, 0.70]),
         5 => ([0.52, 0.36, 0.27], [0.10, 0.10, 0.14], [0.22, 0.22, 0.30], [0.16, 0.16, 0.24], [0.12, 0.12, 0.16]),
+        // Special forces: navy-black uniform. Terrorists: sand and olive field clothes.
+        6 => ([0.90, 0.72, 0.58], [0.08, 0.09, 0.12], [0.13, 0.16, 0.24], [0.11, 0.14, 0.21], [0.10, 0.12, 0.18]),
+        7 => ([0.80, 0.62, 0.48], [0.07, 0.07, 0.07], [0.50, 0.42, 0.28], [0.44, 0.37, 0.25], [0.28, 0.29, 0.20]),
         _ => (SKIN, HAIR, JACKET, SLEEVE, TROUSERS),
     }
 }
@@ -537,6 +540,7 @@ pub fn build_player_model(pose: &PlayerPose, camera: DVec3) -> Vec<ModelVertex> 
     let shirt = [(jacket_c[0] * 0.35 + 0.65).min(1.0), (jacket_c[1] * 0.35 + 0.65).min(1.0), (jacket_c[2] * 0.35 + 0.65).min(1.0)];
     let dark = |c: [f32; 3], k: f32| [c[0] * k, c[1] * k, c[2] * k];
     let style = pose.skin % 3;
+    let tactical = pose.skin == 6 || pose.skin == 7;
     // Legs (pivot at the hip): trousers and sneakers with a white sole.
     let hip = 0.68;
     for (side, ang) in [(-1.0f32, swing), (1.0, -swing)] {
@@ -650,14 +654,22 @@ pub fn build_player_model(pose: &PlayerPose, camera: DVec3) -> Vec<ModelVertex> 
         // Eyebrow.
         add_char_box(&mut v, &frame, Vec3::new(ex, ey + 0.16, fz), Vec3::new(ex + 0.12, ey + 0.19, fz + 0.012), hp, head_ang, dark(hair_c, 0.8));
         // Blush.
-        add_char_box(&mut v, &frame, Vec3::new(ex + if ex < 0.0 { -0.04 } else { 0.08 }, neck + 0.12, fz), Vec3::new(ex + if ex < 0.0 { 0.04 } else { 0.16 }, neck + 0.165, fz + 0.008), hp, head_ang, [0.98, 0.62, 0.60]);
+        if !tactical {
+            add_char_box(&mut v, &frame, Vec3::new(ex + if ex < 0.0 { -0.04 } else { 0.08 }, neck + 0.12, fz), Vec3::new(ex + if ex < 0.0 { 0.04 } else { 0.16 }, neck + 0.165, fz + 0.008), hp, head_ang, [0.98, 0.62, 0.60]);
+        }
     }
     // Smile.
-    add_char_box(&mut v, &frame, Vec3::new(-0.06, neck + 0.1, fz), Vec3::new(0.06, neck + 0.125, fz + 0.01), hp, head_ang, [0.55, 0.22, 0.20]);
-    for sx in [-0.08f32, 0.06] {
-        add_char_box(&mut v, &frame, Vec3::new(sx, neck + 0.12, fz), Vec3::new(sx + 0.02, neck + 0.145, fz + 0.01), hp, head_ang, [0.55, 0.22, 0.20]);
+    if !tactical {
+        add_char_box(&mut v, &frame, Vec3::new(-0.06, neck + 0.1, fz), Vec3::new(0.06, neck + 0.125, fz + 0.01), hp, head_ang, [0.55, 0.22, 0.20]);
+        for sx in [-0.08f32, 0.06] {
+            add_char_box(&mut v, &frame, Vec3::new(sx, neck + 0.12, fz), Vec3::new(sx + 0.02, neck + 0.145, fz + 0.01), hp, head_ang, [0.55, 0.22, 0.20]);
+        }
+    }
+    if tactical {
+        add_tactical_gear(&mut v, &frame, pose.skin, ty0, neck, hp, head_ang);
     }
     // Hair: a cap over the top and back, a fringe, and the style of the preset.
+    if !tactical {
     add_char_box(&mut v, &frame, Vec3::new(-hw - 0.015, neck + hh - 0.12, -hw - 0.015), Vec3::new(hw + 0.015, neck + hh + 0.06, hw + 0.015), hp, head_ang, hair_c);
     add_char_box(&mut v, &frame, Vec3::new(-hw - 0.015, neck + 0.18, -hw - 0.015), Vec3::new(hw + 0.015, neck + hh, -hw + 0.08), hp, head_ang, hair_c);
     for (i, fx) in [-0.26f32, -0.12, 0.02, 0.14].iter().enumerate() {
@@ -685,6 +697,7 @@ pub fn build_player_model(pose: &PlayerPose, camera: DVec3) -> Vec<ModelVertex> 
             }
         }
     }
+    }
     if let Some(m) = pose.armor[0] {
         // Helmet: cap over the top and the back of the head, the face stays free.
         let c = armor_color(m);
@@ -695,6 +708,62 @@ pub fn build_player_model(pose: &PlayerPose, camera: DVec3) -> Vec<ModelVertex> 
         }
     }
     v
+}
+
+/// Gear of the two team skins: 6 = special forces (helmet, visor, plate carrier),
+/// 7 = terrorist (black balaclava with an eye slit, red head scarf, ammo straps).
+fn add_tactical_gear(v: &mut Vec<ModelVertex>, f: &Frame, skin: u8, ty0: f32, neck: f32, hp: Vec3, ang: f32) {
+    let (hw, hh) = (0.28f32, 0.54f32);
+    let fz = hw;
+    let dark = |c: [f32; 3], k: f32| [c[0] * k, c[1] * k, c[2] * k];
+    let mut b = |v: &mut Vec<ModelVertex>, a: Vec3, z: Vec3, c: [f32; 3]| add_char_box(v, f, a, z, hp, ang, c);
+    let mut torso = |v: &mut Vec<ModelVertex>, a: Vec3, z: Vec3, c: [f32; 3]| add_char_box(v, f, a, z, Vec3::ZERO, 0.0, c);
+    if skin == 6 {
+        let steel = [0.14, 0.17, 0.23];
+        let plate = [0.09, 0.10, 0.13];
+        // Helmet: crown, back guard, ear guards and a chin strap.
+        b(v, Vec3::new(-hw - 0.035, neck + 0.38, -hw - 0.035), Vec3::new(hw + 0.035, neck + hh + 0.09, hw + 0.035), steel);
+        b(v, Vec3::new(-hw - 0.035, neck + 0.06, -hw - 0.035), Vec3::new(hw + 0.035, neck + 0.4, -hw + 0.08), steel);
+        for sx in [-hw - 0.035, hw - 0.04] {
+            b(v, Vec3::new(sx, neck + 0.1, -hw - 0.03), Vec3::new(sx + 0.075, neck + 0.4, hw - 0.1), steel);
+        }
+        b(v, Vec3::new(-0.06, neck + hh + 0.09, -0.12), Vec3::new(0.06, neck + hh + 0.13, 0.12), dark(steel, 0.7));
+        // Visor over the eyes: dark lenses, a light reflection.
+        b(v, Vec3::new(-0.23, neck + 0.18, fz + 0.012), Vec3::new(0.23, neck + 0.35, fz + 0.04), [0.05, 0.07, 0.10]);
+        b(v, Vec3::new(-0.2, neck + 0.29, fz + 0.04), Vec3::new(-0.08, neck + 0.32, fz + 0.048), [0.45, 0.62, 0.78]);
+        b(v, Vec3::new(0.07, neck + 0.29, fz + 0.04), Vec3::new(0.19, neck + 0.32, fz + 0.048), [0.45, 0.62, 0.78]);
+        // Plate carrier: front and back plates, shoulder straps, ammo pouches, an SWAT-blue patch.
+        torso(v, Vec3::new(-0.23, ty0 + 0.1, 0.125), Vec3::new(0.23, ty0 + 0.6, 0.18), plate);
+        torso(v, Vec3::new(-0.23, ty0 + 0.1, -0.18), Vec3::new(0.23, ty0 + 0.6, -0.125), plate);
+        for sx in [-0.2f32, 0.1] {
+            torso(v, Vec3::new(sx, ty0 + 0.58, -0.18), Vec3::new(sx + 0.1, ty0 + 0.66, 0.18), plate);
+            torso(v, Vec3::new(sx, ty0 + 0.12, 0.18), Vec3::new(sx + 0.1, ty0 + 0.26, 0.23), [0.18, 0.21, 0.27]);
+        }
+        torso(v, Vec3::new(-0.06, ty0 + 0.4, 0.18), Vec3::new(0.06, ty0 + 0.52, 0.2), [0.25, 0.45, 0.85]);
+    } else {
+        let black = [0.07, 0.07, 0.08];
+        let scarf = [0.72, 0.12, 0.10];
+        // Balaclava: everything but an eye slit.
+        b(v, Vec3::new(-hw - 0.02, neck + 0.4, -hw - 0.02), Vec3::new(hw + 0.02, neck + hh + 0.04, hw + 0.02), black);
+        b(v, Vec3::new(-hw - 0.02, neck - 0.02, fz - 0.01), Vec3::new(hw + 0.02, neck + 0.18, fz + 0.025), black);
+        b(v, Vec3::new(-hw - 0.02, neck - 0.02, -hw - 0.02), Vec3::new(hw + 0.02, neck + hh, -hw + 0.07), black);
+        for sx in [-hw - 0.02, hw - 0.03] {
+            b(v, Vec3::new(sx, neck - 0.02, -hw), Vec3::new(sx + 0.05, neck + hh, hw - 0.04), black);
+        }
+        // Red scarf band around the head and a knot at the back.
+        b(v, Vec3::new(-hw - 0.03, neck + 0.42, -hw - 0.03), Vec3::new(hw + 0.03, neck + 0.47, hw + 0.03), scarf);
+        b(v, Vec3::new(-0.05, neck + 0.36, -hw - 0.07), Vec3::new(0.09, neck + 0.5, -hw - 0.02), scarf);
+        // Ammo straps crossing the chest, a dark vest and a belt.
+        torso(v, Vec3::new(-0.24, ty0 + 0.12, 0.125), Vec3::new(0.24, ty0 + 0.5, 0.15), [0.22, 0.2, 0.14]);
+        for (i, k) in [0.0f32, 1.0, 2.0, 3.0].iter().enumerate() {
+            let x = -0.2 + k * 0.1;
+            let y = ty0 + 0.46 - k * 0.1;
+            torso(v, Vec3::new(x, y, 0.15), Vec3::new(x + 0.12, y + 0.07, 0.175), [0.40, 0.26, 0.12]);
+            torso(v, Vec3::new(x + 0.04, y + 0.02, 0.175), Vec3::new(x + 0.08, y + 0.05, 0.19), [0.85, 0.7, 0.25]);
+            let _ = i;
+        }
+        torso(v, Vec3::new(-0.26, ty0 + 0.02, -0.14), Vec3::new(0.26, ty0 + 0.1, 0.14), [0.12, 0.1, 0.07]);
+    }
 }
 
 /// Draws the held item at the hand `hand` (before the arm rotation `angle` about `pivot`).
@@ -2814,6 +2883,18 @@ mod tests {
         assert_eq!(rest.len(), 72);
         let c = |v: &[crate::mesher::Vertex]| v.iter().fold(Vec3::ZERO, |a, v| a + Vec3::from(v.pos)) / v.len() as f32;
         assert!((c(&hit) - c(&rest)).length() > 0.08, "the block moves with the punch");
+    }
+
+    #[test]
+    fn team_skins_carry_their_gear() {
+        let base = build_player_model(&pose(DVec3::Y), DVec3::Y * 1000.0).len();
+        for skin in [6u8, 7] {
+            let mut p = pose(DVec3::Y);
+            p.skin = skin;
+            let verts = build_player_model(&p, DVec3::Y * 1000.0);
+            assert!(verts.len() > base, "skin {skin} has no extra gear");
+            assert!(verts.iter().all(|v| v.pos.iter().all(|c| c.is_finite())));
+        }
     }
 
     fn pose(up: DVec3) -> PlayerPose {

@@ -2411,19 +2411,19 @@ impl App {
                             crosshair: !(touch.seen && settings.tap_aim),
                             effects: p.effects.iter().map(|a| (format!("{} {}", a.effect.name(), wolfcraft_engine::magic::roman(a.level)), a.effect.color(), a.left)).collect(),
                             look: if screen == Screen::Playing && settings.show_look && !s.cfg.shooter { look_info(s) } else { None },
-                            goal: s.goal().map(|a| (wolfcraft_engine::items::ItemStack::new(a.icon, 1), a.desc.to_string())),
-                            tip: s.first_steps().then(|| {
+                            goal: s.goal().filter(|_| !s.cfg.shooter).map(|a| (wolfcraft_engine::items::ItemStack::new(a.icon, 1), a.desc.to_string())),
+                            tip: (s.first_steps() && !s.cfg.shooter).then(|| {
                                 if touch.seen {
                                     "Джойстик — идти · держите палец на блоке — ломать · тап — поставить".to_string()
                                 } else {
                                     "WASD — идти · Пробел — прыжок · ЛКМ — ломать · ПКМ — поставить · E — инвентарь".to_string()
                                 }
                             }),
-                            achievement: s.ach_toasts.first().map(|(i, age)| {
+                            achievement: s.ach_toasts.first().filter(|_| !s.cfg.shooter).map(|(i, age)| {
                                 let a = &crate::achievements::ALL[*i];
                                 (wolfcraft_engine::items::ItemStack::new(a.icon, 1), a.name.to_string(), a.desc.to_string(), *age)
                             }),
-                            pickups: s.pickups.iter().map(|(id, n, age)| (wolfcraft_engine::items::ItemStack::new(*id, (*n).min(255) as u8), *age)).collect(),
+                            pickups: s.pickups.iter().filter(|_| !s.cfg.shooter).map(|(id, n, age)| (wolfcraft_engine::items::ItemStack::new(*id, (*n).min(255) as u8), *age)).collect(),
                             popups: {
                                 // Damage numbers: from the world onto the screen.
                                 let cam = s.camera();
@@ -3116,7 +3116,7 @@ impl App {
                         sneaking: s.player.sneaking,
                         swimming: s.rest.is_none() && (s.player.body.in_water || s.player.body.in_lava) && !s.player.body.on_ground && !s.player.body.flying,
                         rest: match s.rest { Some(crate::session::Rest::Sleep { .. }) => 1, Some(crate::session::Rest::Sit { .. }) => 2, None => 0 },
-                        skin: self.settings.skin,
+                        skin: if s.cfg.shooter { 6 } else { self.settings.skin },
                         // Mining/attacking swings; placing a block is a short push of the arm.
                         attack: if self.hand_cycle > 0.0 { self.hand_cycle } else if self.hand_place > 0.0 { (1.0 - self.hand_place) * 0.5 } else { 0.0 },
                         held: if s.rocket.is_some() { wolfcraft_engine::renderer::model::Held::Nothing } else { held_visual(&s.player.inventory, &self.tile_colors) },
@@ -3386,7 +3386,7 @@ impl App {
                         shield: s.player.inventory.has_shield(),
                         blocking: self.hand_block,
                         place: self.hand_place,
-                        skin: self.settings.skin,
+                        skin: if s.cfg.shooter { 6 } else { self.settings.skin },
                         sprint: self.hand_sprint,
                         sneak: self.hand_sneak,
                         lift: self.hand_lift,

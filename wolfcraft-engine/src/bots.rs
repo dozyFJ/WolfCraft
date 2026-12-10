@@ -132,7 +132,8 @@ impl BotMatch {
         };
         for i in 0..n {
             let team = if mode == Mode::Teams { if i < per_team - 1 { 0 } else { 1 } } else { i as u8 };
-            let skin = if mode == Mode::Teams { if team == 0 { 0 } else { 1 } } else { (i % 6) as u8 };
+            // 6 = special forces (SWAT), 7 = terrorists.
+            let skin = if mode == Mode::Teams { if team == 0 { 6 } else { 7 } } else { 6 + (i % 2) as u8 };
             let gun = GUNS[(m.rand() * GUNS.len() as f64) as usize % GUNS.len()];
             let up = up_at(center);
             m.bots.push(Bot {
@@ -263,7 +264,7 @@ impl BotMatch {
     /// Score line for the HUD.
     pub fn score_line(&self) -> String {
         match self.mode {
-            Mode::Teams => format!("Мы {} : {} Они   ·   до {}", self.score[self.player_team as usize], self.score[1 - self.player_team as usize], WIN_SCORE),
+            Mode::Teams => format!("Спецназ {} : {} Террористы   ·   до {}", self.score[self.player_team as usize], self.score[1 - self.player_team as usize], WIN_SCORE),
             Mode::FreeForAll => {
                 let best = self.bots.iter().map(|b| b.kills).max().unwrap_or(0).max(self.player_kills);
                 format!("Ваши: {}   ·   лидер: {}   ·   до {}", self.player_kills, best, WIN_SCORE)
