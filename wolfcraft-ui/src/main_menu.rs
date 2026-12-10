@@ -476,7 +476,15 @@ pub fn game_menu(ctx: &egui::Context, icons: &GuiIcons, version: &str, planet: O
                     ui.spacing_mut().item_spacing = Vec2::new(10.0, if compact { 6.0 } else { 10.0 });
                     let w = width.min(380.0);
                     let half = (w - 10.0) / 2.0;
-                    if aero_menu_button(ui, icons, &p, icon::PLAY, "Играть", Some(Color32::from_rgb(62, 172, 56)), w).clicked() {
+                    if crate::launcher::STRIKE {
+                        // Strike Arena has no worlds: straight into a match.
+                        if aero_menu_button(ui, icons, &p, icon::PLAY, "Команды: спецназ против террористов", Some(Color32::from_rgb(62, 172, 56)), w).clicked() {
+                            action = MenuAction::QuickMatch(0);
+                        }
+                        if aero_menu_button(ui, icons, &p, icon::PLAY, "Каждый сам за себя", None, w).clicked() {
+                            action = MenuAction::QuickMatch(1);
+                        }
+                    } else if aero_menu_button(ui, icons, &p, icon::PLAY, "Играть", Some(Color32::from_rgb(62, 172, 56)), w).clicked() {
                         action = MenuAction::OpenWorldSelect;
                     }
                     let mut sheet = |ui: &mut Ui, want: Sheet| {
@@ -1695,15 +1703,18 @@ pub fn pause_menu(ctx: &egui::Context, icons: &GuiIcons, info: &PauseInfo) -> Me
                     icons.paint(ui.painter(), r, icon::LOGO, Color32::WHITE);
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new("Пауза").font(bold_font(28.0)).color(p.text));
-                        ui.label(egui::RichText::new(&info.world_name).size(14.5).color(p.text_muted));
+                        let sub = if crate::launcher::STRIKE { "Strike Arena" } else { info.world_name.as_str() };
+                        ui.label(egui::RichText::new(sub).size(14.5).color(p.text_muted));
                     });
                 });
-                ui.add_space(10.0);
-                ui.horizontal_wrapped(|ui| {
-                    badge(ui, &info.mode, p.accent);
-                    badge(ui, &info.clock, p.secondary);
-                    badge(ui, &info.biome, p.text_muted);
-                });
+                if !crate::launcher::STRIKE {
+                    ui.add_space(10.0);
+                    ui.horizontal_wrapped(|ui| {
+                        badge(ui, &info.mode, p.accent);
+                        badge(ui, &info.clock, p.secondary);
+                        badge(ui, &info.biome, p.text_muted);
+                    });
+                }
                 ui.add_space(12.0);
                 divider(ui);
                 ui.add_space(12.0);
@@ -1715,10 +1726,10 @@ pub fn pause_menu(ctx: &egui::Context, icons: &GuiIcons, info: &PauseInfo) -> Me
                     if pill_button(ui, icons, Some(icon::GEAR), "Настройки", ButtonKind::Secondary, 380.0, true).clicked() {
                         action = MenuAction::OpenSettings;
                     }
-                    if pill_button(ui, icons, Some(icon::DOWNLOAD), "Сохранить игру", ButtonKind::Secondary, 380.0, true).clicked() {
+                    if !crate::launcher::STRIKE && pill_button(ui, icons, Some(icon::DOWNLOAD), "Сохранить игру", ButtonKind::Secondary, 380.0, true).clicked() {
                         action = MenuAction::SaveGame;
                     }
-                    if pill_button(ui, icons, Some(icon::ARROW_LEFT), "Сохранить и выйти в меню", ButtonKind::Secondary, 380.0, true).clicked() {
+                    if pill_button(ui, icons, Some(icon::ARROW_LEFT), if crate::launcher::STRIKE { "Выйти в меню" } else { "Сохранить и выйти в меню" }, ButtonKind::Secondary, 380.0, true).clicked() {
                         action = MenuAction::SaveAndQuit;
                     }
                 });
@@ -1794,6 +1805,7 @@ mod tests {
 
     #[test]
     fn classic_game_menu_buttons_open_worlds_settings_and_launcher() {
+        if crate::launcher::STRIKE { return; } // Strike Arena has mode buttons instead of «Играть»
         for size in [Vec2::new(1280.0, 720.0), Vec2::new(800.0, 360.0)] {
             let (ctx, icons) = setup();
             for (label, expected) in [("Играть", MenuAction::OpenWorldSelect), ("Настройки", MenuAction::OpenSettings), ("Выход", MenuAction::Back)] {
@@ -1862,6 +1874,7 @@ mod tests {
 
     #[test]
     fn portrait_game_menu_keeps_buttons_and_dock_inside_phone_screen() {
+        if crate::launcher::STRIKE { return; } // Strike Arena has mode buttons instead of «Играть»
         for width in [320.0, 390.0] {
             let (ctx, icons) = setup();
             let mut render = || ctx.run(egui::RawInput {
@@ -1927,6 +1940,21 @@ mod tests {
         let out = render(&mut st, vec![]);
         assert!(text(&out, "По коду").y > network.y);
         assert!(!out.shapes.iter().any(|s| matches!(&s.shape, egui::epaint::Shape::Text(t) if t.galley.job.text == "Side test world")), "game list is hidden on the network tab");
+    }
+
+    #[test]
+    fn strike_main_menu_has_match_buttons_and_no_worlds() {
+        if !crate::launcher::STRIKE { return; }
+        let (ctx, icons) = setup();
+        let mut render = || ctx.run(egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(960.0, 540.0))),
+            ..Default::default()
+        }, |ctx| { let _ = game_menu(ctx, &icons, "0.3.7", None); });
+        render();
+        let out = render();
+        let has = |label: &str| out.shapes.iter().any(|s| matches!(&s.shape, egui::epaint::Shape::Text(t) if t.galley.job.text.contains(label)));
+        assert!(has("Каждый сам за себя") && has("Команды"));
+        assert!(!has("Играть") && !has("мир"));
     }
 
     #[test]

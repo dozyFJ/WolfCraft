@@ -3595,6 +3595,8 @@ impl App {
             MenuAction::LaunchVersion(version) => {
                 if version == wolfcraft_common::VERSION { self.push(Screen::GameMenu); }
             }
+            // Strike Arena has no world list: these never open there.
+            MenuAction::OpenWorldSelect | MenuAction::OpenNetwork | MenuAction::OpenCreate if wolfcraft_ui::launcher::STRIKE => {}
             MenuAction::OpenNetwork => {
                 self.world_select.mode = 1;
                 self.world_select.net_tab = 0;
