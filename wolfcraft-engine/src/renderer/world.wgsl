@@ -321,7 +321,7 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
 fn sample_tile(in: VsOut) -> vec4<f32> {
     let tile = in.flags & 0xFFFFu;
     let r = g.tiles[tile];
-    let f = clamp(fract(in.uv), vec2<f32>(0.001), vec2<f32>(0.999));
+    let f = clamp(fract(in.uv), vec2<f32>(0.008), vec2<f32>(0.992));
     // Gradients of the unwrapped uv: the mip level stays smooth across tile repeats (fract
     // would otherwise pick the smallest level along every block edge).
     let suv = in.uv * r.zw;
@@ -333,12 +333,12 @@ fn sample_tile(in: VsOut) -> vec4<f32> {
 
 // Height (0 deep .. 1 high) of the tile under `uv` (any value: the tile repeats).
 fn tile_height(r: vec4<f32>, uv: vec2<f32>) -> f32 {
-    let f = clamp(fract(uv), vec2<f32>(0.001), vec2<f32>(0.999));
+    let f = clamp(fract(uv), vec2<f32>(0.008), vec2<f32>(0.992));
     return textureSampleLevel(relief, samp, r.xy + f * r.zw, 0.0).r;
 }
 
 fn sample_at(r: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
-    let f = clamp(fract(uv), vec2<f32>(0.001), vec2<f32>(0.999));
+    let f = clamp(fract(uv), vec2<f32>(0.008), vec2<f32>(0.992));
     return textureSampleLevel(atlas, samp, r.xy + f * r.zw, 0.0);
 }
 

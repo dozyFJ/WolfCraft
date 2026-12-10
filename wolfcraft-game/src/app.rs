@@ -1251,6 +1251,8 @@ impl App {
         if user.is_none() && base != id {
             self.settings.texture_pack = DEFAULT_PACK.into();
         }
+        // Realistic packs get smooth texture filtering, the pixel-art ones stay crisp.
+        wolfcraft_engine::renderer::set_smooth_textures(base == wolfcraft_assets::packs::REAL_PACK || base == wolfcraft_assets::packs::DUST_PACK);
         let m = AtlasManager::load(&base, user.as_deref(), Some(&self.data_dir.join("resourcepacks")))?;
         self.loaded_pack = self.settings.texture_pack.clone();
         Ok(m)

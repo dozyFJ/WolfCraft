@@ -452,6 +452,29 @@ fn vertex_layouts() -> ([wgpu::VertexAttribute; 4], [wgpu::VertexAttribute; 1]) 
     )
 }
 
+static SMOOTH_TEXTURES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Smooth (linear, anisotropic) texture filtering for realistic packs; pixel-art packs stay crisp.
+/// Takes effect the next time the atlases are (re)loaded.
+pub fn set_smooth_textures(on: bool) {
+    SMOOTH_TEXTURES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn make_atlas_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+    let smooth = SMOOTH_TEXTURES.load(std::sync::atomic::Ordering::Relaxed);
+    let f = if smooth { wgpu::FilterMode::Linear } else { wgpu::FilterMode::Nearest };
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("atlas-sampler"),
+        mag_filter: f,
+        min_filter: f,
+        mipmap_filter: f,
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        anisotropy_clamp: if smooth { 4 } else { 1 },
+        ..Default::default()
+    })
+}
+
 impl WorldRenderer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, color_format: wgpu::TextureFormat, atlases: &AtlasManager, width: u32, height: u32) -> Self {
         let blocks = atlases.get(AtlasKind::Blocks);
@@ -538,15 +561,7 @@ impl WorldRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("pixel-sampler"),
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::FilterMode::Nearest,
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            ..Default::default()
-        });
+        let sampler = make_atlas_sampler(device);
         let bind_group = Self::make_bind_group(device, &layout, &globals, [&blocks_atlas.view, &entities_atlas.view, &items_atlas.view, &relief_atlas.view], &sampler, &shadow_view, &shadow_sampler);
         let globals_hands = device.create_buffer(&wgpu::BufferDescriptor { label: Some("globals-hands"), size: std::mem::size_of::<Globals>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let bind_group_hands = Self::make_bind_group(device, &layout, &globals_hands, [&blocks_atlas.view, &entities_atlas.view, &items_atlas.view, &relief_atlas.view], &sampler, &shadow_view, &shadow_sampler);
@@ -894,6 +909,8 @@ impl WorldRenderer {
     /// tiles by index and the shader looks the UV rectangles up.
     pub fn reload_atlases(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, atlases: &AtlasManager) {
         set_model_textures(atlases);
+        // Realistic packs are sampled smoothly, pixel-art packs crisply.
+        self.sampler = make_atlas_sampler(device);
         let blocks = atlases.get(AtlasKind::Blocks);
         self.blocks_atlas = GpuAtlas::new(device, queue, blocks);
         self.relief_real = atlases.has_relief();
