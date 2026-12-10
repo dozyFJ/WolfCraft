@@ -3163,7 +3163,7 @@ impl App {
                     let pose = PlayerPose { feet: pos, heading: glam::DVec3::from_array(rp.heading), up: wolfcraft_engine::physics::up_at(pos), pitch: rp.pitch, phase: rp.phase, amount: rp.amount, sneaking: rp.sneak, swimming: rp.swim, rest: 0, skin: rp.skin, attack: 0.0, held: Default::default(), armor: [None; 4], shield: false };
                     model_verts.extend(build_player_model(&pose, cam.eye));
                 }
-                if s.shooter {
+                if s.cfg.shooter {
                     let props = s.shooter_props().to_vec();
                     model_verts.extend(wolfcraft_engine::props::build_props(&props, cam.eye));
                 }
