@@ -388,7 +388,7 @@ pub struct Settings {
     /// Missing in old files, so they read 0 and get moved once.
     #[serde(default)]
     pub style_version: u32,
-    /// Strike Arena look: 0 not chosen yet, 1 realistic (concrete, brick, steel), 2 cartoon.
+    /// Strike Arena look: 0 not chosen yet, 1 realistic (concrete, brick, steel), 2 cartoon, 3 desert.
     #[serde(default)]
     pub strike_look: u8,
     /// Strike Arena camera when a match starts: 0 first person, 1 from behind, 2 from above.
@@ -465,6 +465,11 @@ impl Settings {
         if look == 2 {
             self.texture_pack = "builtin:toon16".into();
             self.apply_shader_preset(4);
+        } else if look == 3 {
+            self.texture_pack = "builtin:dust".into();
+            self.apply_shader_preset(1);
+            self.relief_mode = 0;
+            self.shaders = 3;
         } else {
             self.texture_pack = "builtin:real".into();
             self.apply_shader_preset(1);
@@ -472,7 +477,7 @@ impl Settings {
             self.relief_mode = 0;
             self.shaders = 3;
         }
-        self.strike_look = if look == 2 { 2 } else { 1 };
+        self.strike_look = if look == 2 || look == 3 { look } else { 1 };
     }
 
     /// Effect flags for the renderer (1 wind, 2 water, 4 grading).

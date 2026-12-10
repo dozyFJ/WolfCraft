@@ -1630,12 +1630,21 @@ impl GameSession {
                 _ => {
                     events.push(InteractionEvent::BulletHit { at: h.pos, creature: false });
                     let up = wolfcraft_engine::physics::up_at(h.pos);
-                    for k in 0..4 {
-                        let a = k as f64 * 1.57 + self.clock as f64;
+                    // A clear impact: a burst of hot sparks, chips of the wall, a puff of dust and
+                    // a wisp of smoke that hangs for a moment.
+                    use wolfcraft_engine::mobs::FxKind;
+                    for k in 0..10 {
+                        let a = k as f64 * 2.399 + self.clock as f64 * 3.0;
                         let side = DVec3::new(a.cos(), (a * 1.3).sin(), a.sin());
-                        self.mobs.fx_glow(h.pos, side * 2.5 + up * 1.5, [1.0, 0.85, 0.45], 0.04, 0.18, wolfcraft_engine::mobs::FxKind::Rise);
+                        let col = [[1.0, 0.95, 0.65], [1.0, 0.72, 0.25]][k % 2];
+                        self.mobs.fx_glow(h.pos, side * (3.0 + (k % 3) as f64) + up * 1.5, col, 0.07, 0.3, FxKind::Fall);
                     }
-                    self.mobs.fx(h.pos, up * 0.5, [0.55, 0.53, 0.50], 0.10, 0.6, wolfcraft_engine::mobs::FxKind::Rise);
+                    self.mobs.chips(h.pos, &[[0.62, 0.60, 0.57], [0.45, 0.43, 0.41], [0.72, 0.66, 0.55]], 8, 3.5);
+                    for k in 0..4 {
+                        let a = k as f64 * 1.7;
+                        let side = DVec3::new(a.cos(), (a * 0.9).sin(), a.sin());
+                        self.mobs.fx(h.pos + side * 0.05, side * 0.6 + up * 0.5, [0.66, 0.63, 0.58], 0.20, 1.0, FxKind::Rise);
+                    }
                 }
             }
         }

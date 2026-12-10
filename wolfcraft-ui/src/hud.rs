@@ -365,7 +365,13 @@ pub fn draw(ctx: &Context, icons: &GuiIcons, s: &HudState) {
         let text = format!("{:.0} FPS · {}", s.fps, s.perf_note);
         let f = FontId::proportional(13.0);
         let w = painter.layout_no_wrap(text.clone(), f.clone(), Color32::WHITE).size().x;
-        let bar = Rect::from_center_size(Pos2::new(screen.center().x, screen.top() + 18.0), Vec2::new(w + 24.0, 26.0));
+        // Strike Arena: the FPS pill sits at the left under the pause button, the match score
+        // takes the middle of the top.
+        let bar = if s.shooter {
+            Rect::from_min_size(Pos2::new(screen.left() + 30.0, screen.top() + 96.0), Vec2::new(w + 24.0, 26.0))
+        } else {
+            Rect::from_center_size(Pos2::new(screen.center().x, screen.top() + 18.0), Vec2::new(w + 24.0, 26.0))
+        };
         pill(&painter, bar, &p);
         let col = if s.fps >= 55.0 { p.success } else if s.fps >= 30.0 { p.warn } else { p.danger };
         painter.text(bar.center(), Align2::CENTER_CENTER, &text, f, col);
@@ -375,7 +381,7 @@ pub fn draw(ctx: &Context, icons: &GuiIcons, s: &HudState) {
     if s.shooter && !s.shooter_score.is_empty() {
         let f = FontId::proportional(14.0);
         let w = painter.layout_no_wrap(s.shooter_score.clone(), f.clone(), Color32::WHITE).size().x;
-        let bar = Rect::from_min_size(Pos2::new(screen.left() + 30.0, screen.top() + 96.0), Vec2::new(w + 28.0, 28.0));
+        let bar = Rect::from_center_size(Pos2::new(screen.center().x, screen.top() + 22.0), Vec2::new(w + 28.0, 28.0));
         pill(&painter, bar, &p);
         painter.text(bar.center(), Align2::CENTER_CENTER, &s.shooter_score, f, Color32::WHITE);
     }

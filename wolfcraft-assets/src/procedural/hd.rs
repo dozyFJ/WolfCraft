@@ -551,8 +551,110 @@ fn bookshelf(x: f32, y: f32, seed: u32) -> Rgb {
 }
 
 /// HD painting of a block sprite, or `None` to upscale the 16× art.
+static DUST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Switches the arena blocks to the desert look (sand plaster, adobe, sandstone) or back.
+pub fn set_dust(on: bool) {
+    DUST.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+// ---- «Пески»: a sun-baked desert town (own art, in the tan palette of old desert maps) ----
+
+/// Sand-coloured plaster, stained by rain, chipped here and there down to the adobe under it.
+fn plaster_wall(x: f32, y: f32, seed: u32) -> Rgb {
+    let base = rgb(214, 190, 146);
+    let mottle = 0.86 + 0.24 * fbm(x, y, 4, 5, seed);
+    let fine = 0.95 + 0.1 * fbm(x, y, 48, 2, seed + 2);
+    let streak = smooth(0.66, 0.85, fbm(x, 0.5, 18, 2, seed + 4)) * (0.5 + 0.5 * (1.0 - y));
+    let mut c = base.scale(mottle * fine * (1.0 - 0.16 * streak));
+    // Chips: the plaster has fallen off and the clay brick shows.
+    let chip = fbm(x, y, 5, 4, seed + 7);
+    if chip > 0.76 {
+        let t = smooth(0.76, 0.82, chip) * 0.85;
+        let row = (y * 8.0).floor();
+        let fy = y * 8.0 - row;
+        let brick = if fy < 0.14 { rgb(150, 124, 90) } else { rgb(190, 152, 112).scale(0.9 + 0.2 * unit(hash(((x + if row as i32 % 2 == 0 { 0.0 } else { 0.125 }) * 4.0) as u32, row as u32, seed + 9))) };
+        c = c.lerp(brick, t);
+    }
+    // A long joint line where two coats meet.
+    if (y - 0.5).abs() < 0.008 {
+        c = c.scale(0.8);
+    }
+    c
+}
+
+/// Adobe blocks: warm tan clay in running bond with sandy mortar.
+fn adobe_brick(x: f32, y: f32, seed: u32) -> Rgb {
+    let row = (y * 4.0).floor();
+    let fy = y * 4.0 - row;
+    let off = if row as i32 % 2 == 0 { 0.0 } else { 0.25 };
+    let u = (x + off) * 2.0;
+    let col = u.floor();
+    let fx = u - col;
+    let rough = 0.86 + 0.28 * fbm(x, y, 22, 3, seed);
+    if fy < 0.1 || fx < 0.05 {
+        return rgb(146, 122, 88).scale(0.85 + 0.2 * fbm(x, y, 40, 2, seed + 1));
+    }
+    let tone = unit(hash(col as u32, row as u32, seed + 2));
+    let c = rgb(196, 160, 112).lerp(rgb(176, 138, 96), tone);
+    let shade = if fy < 0.2 { 1.1 } else if fy > 0.93 { 0.82 } else { 1.0 };
+    c.scale(rough * shade)
+}
+
+/// A sandstone slab with fine layers and worn edges.
+fn sand_slab(x: f32, y: f32, seed: u32) -> Rgb {
+    let layer = 0.9 + 0.14 * fbm(0.5, y, 14, 2, seed);
+    let mottle = 0.9 + 0.2 * fbm(x, y, 5, 4, seed + 1);
+    let mut c = rgb(222, 198, 150).scale(layer * mottle * pits(x, y, seed + 3, 0.15));
+    let e = x.min(y).min(1.0 - x).min(1.0 - y);
+    if e < 0.025 {
+        c = c.scale(0.7);
+    }
+    c
+}
+
+/// Big sandstone blocks (2×2 to a tile), pitted by wind.
+fn sandstone_blocks(x: f32, y: f32, seed: u32) -> Rgb {
+    let (fx, fy) = ((x * 2.0).fract(), (y * 2.0).fract());
+    let id = unit(hash((x * 2.0) as u32, (y * 2.0) as u32, seed));
+    if fx < 0.045 || fy < 0.045 {
+        return rgb(150, 126, 92).scale(0.85 + 0.2 * fbm(x, y, 40, 2, seed + 1));
+    }
+    let layer = 0.92 + 0.12 * fbm(0.5, y, 20, 2, seed + 2);
+    let shade = if fy < 0.12 { 1.08 } else if fy > 0.94 { 0.84 } else { 1.0 };
+    rgb(206, 178, 128).lerp(rgb(190, 160, 112), id).scale(layer * shade * (0.88 + 0.22 * fbm(x, y, 12, 4, seed + 3)) * pits(x, y, seed + 4, 0.3))
+}
+
+/// Packed sand and flagstones with pebbles.
+fn dust_floor(x: f32, y: f32, seed: u32) -> Rgb {
+    let mottle = 0.88 + 0.22 * fbm(x, y, 3, 5, seed);
+    let fine = 0.94 + 0.12 * fbm(x, y, 56, 2, seed + 2);
+    let mut c = rgb(196, 170, 128).scale(mottle * fine);
+    let (d1, d2, id) = worley(x, y, 3, seed + 5);
+    if d2 - d1 < 0.05 {
+        c = c.scale(0.78);
+    } else {
+        c = c.scale(0.94 + 0.1 * unit(id));
+    }
+    let (p1, _, pid) = worley(x, y, 22, seed + 8);
+    if unit(pid) < 0.2 && p1 < 0.18 {
+        c = rgb(150, 132, 106).scale(0.9 + 0.2 * unit(pid >> 3));
+    }
+    c
+}
+
 pub fn block(name: &str, size: u32) -> Option<Image> {
     let s = size;
+    if DUST.load(std::sync::atomic::Ordering::Relaxed) {
+        match name {
+            "stone_bricks" => return Some(solid(s, |x, y| plaster_wall(x, y, 61))),
+            "bricks" => return Some(solid(s, |x, y| adobe_brick(x, y, 60))),
+            "smooth_stone" => return Some(solid(s, |x, y| sand_slab(x, y, 62))),
+            "cobblestone" => return Some(solid(s, |x, y| sandstone_blocks(x, y, 9))),
+            "baseplate" => return Some(solid(s, |x, y| dust_floor(x, y, 250))),
+            _ => {}
+        }
+    }
     let grass_side = |x: f32, y: f32| {
         let depth = 0.2 + 0.12 * fbm(x, 0.0, 6, 3, 41) + 0.08 * fbm(x, 0.5, 24, 1, 42);
         if y < depth { grass(x, y, 40).scale(0.95) } else if y < depth + 0.03 { dirt(x, y, 43).scale(0.7) } else { dirt(x, y, 43) }
@@ -759,6 +861,7 @@ mod preview {
     #[ignore]
     fn dump_arena_tiles() {
         let names = ["stone_bricks", "bricks", "smooth_stone", "planks", "cobblestone", "baseplate"];
+        super::set_dust(std::env::var("DUST").is_ok());
         let mut out = Vec::new();
         for n in names {
             let img = super::block(n, 64).unwrap();

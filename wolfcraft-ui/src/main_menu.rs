@@ -1570,7 +1570,7 @@ pub fn settings_screen(ctx: &egui::Context, icons: &GuiIcons, s: &mut Settings, 
                     if crate::launcher::STRIKE {
                         setting_row(ui, "Стиль графики", Some("Реалистичные текстуры или мультяшные"), |ui| {
                             let mut look = s.strike_look.max(1);
-                            if segmented(ui, "strike-look", &[(1u8, "Реалистичный"), (2, "Мультяшный")], &mut look) {
+                            if segmented(ui, "strike-look", &[(1u8, "Реалистичный"), (3, "Пески"), (2, "Мультяшный")], &mut look) {
                                 s.apply_strike_look(look);
                                 res.changed = true;
                             }
