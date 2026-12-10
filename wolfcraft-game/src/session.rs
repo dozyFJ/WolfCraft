@@ -5711,8 +5711,8 @@ impl GameSession {
         }
         // No creatures and no hunger in the arena.
         self.mobs.mobs.clear();
-        // Always noon.
-        self.player.world_time = 0.25 * wolfcraft_engine::player::DAY_LENGTH;
+        // Always noon (12:00 is half a day: 0.25 would be the dim red sunrise).
+        self.player.world_time = 0.5 * wolfcraft_engine::player::DAY_LENGTH;
         self.player.survival.hunger = wolfcraft_engine::player::MAX_HUNGER;
         self.player.survival.saturation = wolfcraft_engine::player::MAX_HUNGER;
         if !self.ground_ready() {

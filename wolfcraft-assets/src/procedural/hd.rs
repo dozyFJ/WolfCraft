@@ -306,7 +306,7 @@ fn pits(x: f32, y: f32, seed: u32, amount: f32) -> f32 {
 
 /// A wall panel: poured concrete with a seam and bolt heads on the edges, rain streaks and grime.
 fn concrete_wall(x: f32, y: f32, seed: u32) -> Rgb {
-    let base = rgb(148, 146, 140);
+    let base = rgb(168, 166, 160);
     let mottle = 0.80 + 0.30 * fbm(x, y, 4, 5, seed);
     let fine = 0.95 + 0.10 * fbm(x, y, 48, 2, seed + 3);
     // Vertical rain streaks: dark runs from the top of the panel, stronger in places.
@@ -364,7 +364,7 @@ fn steel_plate(x: f32, y: f32, seed: u32) -> Rgb {
     let odd = ((x * 6.0).floor() as i32 + (y * 6.0).floor() as i32) % 2 != 0;
     let (along, perp) = if odd { ((a + b) * 0.707, (a - b) * 0.707) } else { ((a - b) * 0.707, (a + b) * 0.707) };
     let ridge = smooth(0.14, 0.0, perp.abs()) * smooth(0.34, 0.08, along.abs());
-    let base = rgb(98, 104, 112);
+    let base = rgb(126, 132, 140);
     let scratch = 0.92 + 0.16 * fbm(x * 0.9, y, 60, 2, seed + 1);
     let wear = 0.85 + 0.3 * fbm(x, y, 4, 4, seed + 2);
     let mut c = base.scale((0.82 + 0.5 * ridge) * scratch * wear);
@@ -421,12 +421,12 @@ fn cinder_block(x: f32, y: f32, seed: u32) -> Rgb {
     }
     let tone = 0.92 + 0.16 * unit(hash(col as u32, row as u32, seed + 2));
     let shade = if fy < 0.2 { 1.1 } else if fy > 0.93 { 0.8 } else { 1.0 };
-    rgb(138, 136, 130).scale(rough * tone * shade * pits(x, y, seed + 5, 0.5))
+    rgb(156, 154, 148).scale(rough * tone * shade * pits(x, y, seed + 5, 0.5))
 }
 
 /// Concrete floor: slabs with expansion joints, hairline cracks and dark oil stains.
 fn concrete_floor(x: f32, y: f32, seed: u32) -> Rgb {
-    let base = rgb(122, 122, 120);
+    let base = rgb(140, 140, 137);
     let mottle = 0.84 + 0.26 * fbm(x, y, 3, 5, seed);
     let fine = 0.94 + 0.12 * fbm(x, y, 56, 2, seed + 2);
     let mut c = base.scale(mottle * fine * pits(x, y, seed + 4, 0.18));
