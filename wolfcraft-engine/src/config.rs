@@ -388,6 +388,12 @@ pub struct Settings {
     /// Missing in old files, so they read 0 and get moved once.
     #[serde(default)]
     pub style_version: u32,
+    /// Strike Arena look: 0 not chosen yet, 1 realistic (concrete, brick, steel), 2 cartoon.
+    #[serde(default)]
+    pub strike_look: u8,
+    /// Strike Arena camera when a match starts: 0 first person, 1 from behind, 2 from above.
+    #[serde(default)]
+    pub view: u8,
     /// Mouse up looks down.
     pub invert_y: bool,
     pub ui_scale: f32,
@@ -453,6 +459,22 @@ impl Settings {
         self.fx_grading = on;
     }
 
+    /// Strike Arena look: 1 realistic (the 64× pack of concrete, brick and steel, no cartoon
+    /// light, flat blocks), 2 the cartoon look.
+    pub fn apply_strike_look(&mut self, look: u8) {
+        if look == 2 {
+            self.texture_pack = "builtin:toon16".into();
+            self.apply_shader_preset(4);
+        } else {
+            self.texture_pack = "builtin:real".into();
+            self.apply_shader_preset(1);
+            // No relief shader (heavy on phones); the pack's own detail carries the look.
+            self.relief_mode = 0;
+            self.shaders = 3;
+        }
+        self.strike_look = if look == 2 { 2 } else { 1 };
+    }
+
     /// Effect flags for the renderer (1 wind, 2 water, 4 grading).
     pub fn fx_flags(&self) -> u8 {
         self.fx_wind as u8 | (self.fx_water as u8) << 1 | (self.fx_grading as u8) << 2 | (self.fx_toon as u8) << 3 | (self.fx_bloom as u8) << 4 | (self.fx_rays as u8) << 5 | (self.fx_wet as u8) << 6 | (self.fx_shadows as u8) << 7
@@ -489,6 +511,8 @@ impl Default for Settings {
             // close to twice as fast.
             render_scale: if cfg!(target_os = "android") { 0.75 } else { 1.0 },
             style_version: STYLE_VERSION,
+            strike_look: 0,
+            view: 0,
             invert_y: false,
             ui_scale: 1.0,
             theme: ThemeMode::Dark,

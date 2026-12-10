@@ -1567,6 +1567,20 @@ pub fn settings_screen(ctx: &egui::Context, icons: &GuiIcons, s: &mut Settings, 
                         });
                         ui.add_space(8.0);
                     }
+                    if crate::launcher::STRIKE {
+                        setting_row(ui, "Стиль графики", Some("Реалистичные текстуры или мультяшные"), |ui| {
+                            let mut look = s.strike_look.max(1);
+                            if segmented(ui, "strike-look", &[(1u8, "Реалистичный"), (2, "Мультяшный")], &mut look) {
+                                s.apply_strike_look(look);
+                                res.changed = true;
+                            }
+                        });
+                        ui.add_space(8.0);
+                        setting_row(ui, "Вид камеры", Some("В игре переключается кнопкой рядом с паузой"), |ui| {
+                            res.changed |= segmented(ui, "strike-view", &[(0u8, "От 1-го лица"), (1, "Сзади"), (2, "Сверху")], &mut s.view);
+                        });
+                        ui.add_space(8.0);
+                    }
                     res.changed |= compact_toggle(ui, "Показывать FPS", &mut s.show_fps);
                     res.changed |= compact_toggle(ui, "Подсказка о блоке или существе", &mut s.show_look);
                 }

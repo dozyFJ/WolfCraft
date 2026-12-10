@@ -442,7 +442,11 @@ impl App {
         } else {
             game_saves_dir(&data_dir)
         };
-        let settings = Settings::load(&data_dir);
+        let mut settings = Settings::load(&data_dir);
+        if wolfcraft_ui::launcher::STRIKE && settings.strike_look == 0 {
+            settings.apply_strike_look(1);
+            let _ = settings.save(&data_dir);
+        }
         let saved_servers = settings.servers.clone();
         let (preview_tx, preview_rx) = channel();
         let (create_tx, create_rx) = channel();
@@ -3524,6 +3528,13 @@ impl App {
                     log::info!("world ready after {:.2}s", l.started.elapsed().as_secs_f32());
                     self.pending_meshes.clear();
                     let mut session = GameSession::new(loaded);
+                    if session.cfg.shooter {
+                        session.camera_mode = match self.settings.view {
+                            1 => crate::session::CameraMode::ThirdBack,
+                            2 => crate::session::CameraMode::Top,
+                            _ => crate::session::CameraMode::First,
+                        };
+                    }
                     if session.cfg.studio_project && self.net.is_some() && self.studio.is_none() {
                         session.camera_mode = crate::session::CameraMode::ThirdBack;
                     }

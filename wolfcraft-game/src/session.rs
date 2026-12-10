@@ -87,14 +87,19 @@ pub enum CameraMode {
     ThirdBack,
     /// In front of the player, looking back at the character.
     ThirdFront,
+    /// High above and a little behind, looking down (Strike Arena).
+    Top,
 }
 
 impl CameraMode {
     pub fn next(self) -> Self {
         match self {
             CameraMode::First => CameraMode::ThirdBack,
+            // The shooter has no view from the front: behind, then from above.
+            CameraMode::ThirdBack if wolfcraft_ui::launcher::STRIKE => CameraMode::Top,
             CameraMode::ThirdBack => CameraMode::ThirdFront,
             CameraMode::ThirdFront => CameraMode::First,
+            CameraMode::Top => CameraMode::First,
         }
     }
     pub fn label(self) -> &'static str {
@@ -102,6 +107,7 @@ impl CameraMode {
             CameraMode::First => "Вид от первого лица",
             CameraMode::ThirdBack => "Вид сзади",
             CameraMode::ThirdFront => "Вид спереди",
+            CameraMode::Top => "Вид сверху",
         }
     }
 }
@@ -4156,6 +4162,20 @@ impl GameSession {
                 let nod = ((2.0 * ph).cos() * 0.006 * a) as f64;
                 let forward = (look + up * nod).normalize();
                 Camera { eye, forward, up }
+            }
+            CameraMode::Top => {
+                // Above the player and a little behind, looking down and slightly ahead; the
+                // roof of a tunnel or a ceiling lowers the camera.
+                let flat = (look - up * look.dot(up)).normalize_or_zero();
+                let flat = if flat.length_squared() < 0.5 { self.player.heading } else { flat };
+                let mut h = 0.0;
+                while h < 14.0 && !self.chunks.block_at_world(eye + up * (h + 0.4)).is_solid() {
+                    h += 0.25;
+                }
+                let h = h.clamp(2.5, 14.0);
+                let pos = eye + up * h - flat * (h * 0.38);
+                let target = eye + flat * 2.0;
+                Camera { eye: pos, forward: (target - pos).normalize(), up }
             }
             CameraMode::ThirdBack | CameraMode::ThirdFront => {
                 let sign = if self.camera_mode == CameraMode::ThirdBack { -1.0 } else { 1.0 };

@@ -646,6 +646,14 @@ pub fn build_player_model(pose: &PlayerPose, camera: DVec3) -> Vec<ModelVertex> 
     add_char_box(&mut v, &frame, Vec3::new(-hw, neck, -hw), Vec3::new(hw, neck + hh, hw), hp, head_ang, skin_c);
     // Eyes: white, a coloured pupil looking a little inward, a light glint.
     for ex in [-0.17f32, 0.05] {
+        if tactical {
+            // Realistic eyes for the team skins: small, dark, under a heavy brow.
+            let ey = neck + 0.22;
+            add_char_box(&mut v, &frame, Vec3::new(ex + 0.025, ey, fz), Vec3::new(ex + 0.095, ey + 0.045, fz + 0.012), hp, head_ang, [0.92, 0.90, 0.88]);
+            add_char_box(&mut v, &frame, Vec3::new(ex + 0.045, ey, fz + 0.01), Vec3::new(ex + 0.075, ey + 0.045, fz + 0.02), hp, head_ang, [0.14, 0.10, 0.08]);
+            add_char_box(&mut v, &frame, Vec3::new(ex + 0.01, ey + 0.06, fz), Vec3::new(ex + 0.11, ey + 0.09, fz + 0.014), hp, head_ang, dark(hair_c, 1.0));
+            continue;
+        }
         let ey = neck + 0.2;
         add_char_box(&mut v, &frame, Vec3::new(ex, ey, fz), Vec3::new(ex + 0.12, ey + 0.13, fz + 0.012), hp, head_ang, [0.98, 0.98, 0.98]);
         let px = if ex < 0.0 { ex + 0.05 } else { ex + 0.02 };
@@ -2887,14 +2895,18 @@ mod tests {
 
     #[test]
     fn team_skins_carry_their_gear() {
-        let base = build_player_model(&pose(DVec3::Y), DVec3::Y * 1000.0).len();
+        let sig = |v: &[ModelVertex]| v.iter().map(|x| x.pos.iter().map(|c| *c as f64).sum::<f64>()).sum::<f64>();
+        let plain = build_player_model(&pose(DVec3::Y), DVec3::Y * 1000.0);
+        let mut seen = Vec::new();
         for skin in [6u8, 7] {
             let mut p = pose(DVec3::Y);
             p.skin = skin;
             let verts = build_player_model(&p, DVec3::Y * 1000.0);
-            assert!(verts.len() > base, "skin {skin} has no extra gear");
+            assert!((sig(&verts) - sig(&plain)).abs() > 1e-3, "skin {skin} has no gear of its own");
             assert!(verts.iter().all(|v| v.pos.iter().all(|c| c.is_finite())));
+            seen.push(sig(&verts));
         }
+        assert!((seen[0] - seen[1]).abs() > 1e-3, "the two teams look different");
     }
 
     fn pose(up: DVec3) -> PlayerPose {

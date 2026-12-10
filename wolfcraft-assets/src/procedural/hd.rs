@@ -249,6 +249,7 @@ fn log_top(x: f32, y: f32, wood: Rgb, bark_c: Rgb, seed: u32) -> Rgb {
 
 // ---- masonry ----
 
+#[allow(dead_code)]
 fn bricks(x: f32, y: f32, seed: u32) -> Rgb {
     let rows = 4.0;
     let row = (y * rows).floor();
@@ -286,6 +287,162 @@ fn stone_bricks(x: f32, y: f32, seed: u32, mossy: bool, cracked: bool) -> Rgb {
     }
     if mossy && fbm(x, y, 5, 4, seed + 4) > 0.55 {
         c = c.lerp(rgb(80, 118, 56), 0.7);
+    }
+    c
+}
+
+// ---- Strike Arena: concrete, brick, steel and crates (realistic, grimy) ----
+
+fn smooth(a: f32, b: f32, t: f32) -> f32 {
+    let k = ((t - a) / (b - a)).clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
+}
+
+/// Pores and pits of poured concrete: a few tiny dark dots.
+fn pits(x: f32, y: f32, seed: u32, amount: f32) -> f32 {
+    let (d1, _, id) = worley(x, y, 28, seed);
+    if unit(id) < amount && d1 < 0.22 { 0.72 } else { 1.0 }
+}
+
+/// A wall panel: poured concrete with a seam and bolt heads on the edges, rain streaks and grime.
+fn concrete_wall(x: f32, y: f32, seed: u32) -> Rgb {
+    let base = rgb(148, 146, 140);
+    let mottle = 0.80 + 0.30 * fbm(x, y, 4, 5, seed);
+    let fine = 0.95 + 0.10 * fbm(x, y, 48, 2, seed + 3);
+    // Vertical rain streaks: dark runs from the top of the panel, stronger in places.
+    let streak = fbm(x, 0.5, 36, 2, seed + 5);
+    let run = smooth(0.58, 0.8, streak) * (0.55 + 0.45 * (1.0 - y));
+    let grime = 1.0 - 0.26 * run;
+    let mut c = base.scale(mottle * fine * grime * pits(x, y, seed + 9, 0.2));
+    // Panel edge: a dark seam, a lighter chamfer next to it.
+    let e = x.min(y).min(1.0 - x).min(1.0 - y);
+    if e < 0.022 {
+        c = c.scale(0.45);
+    } else if e < 0.05 {
+        c = c.scale(1.12);
+    }
+    // Bolt heads in the corners.
+    for (bx, by) in [(0.12, 0.12), (0.88, 0.12), (0.12, 0.88), (0.88, 0.88)] {
+        let d = ((x - bx).powi(2) + (y - by).powi(2)).sqrt();
+        if d < 0.028 {
+            c = rgb(70, 70, 74).scale(0.9 + 0.3 * (1.0 - d * 30.0).max(0.0));
+        } else if d < 0.04 {
+            c = c.scale(0.7);
+        }
+    }
+    c
+}
+
+/// Weathered brick: small bricks of different tones, sandy mortar, soot and a few chipped ones.
+fn brick_wall(x: f32, y: f32, seed: u32) -> Rgb {
+    let rows = 8.0;
+    let row = (y * rows).floor();
+    let fy = y * rows - row;
+    let off = if row as i32 % 2 == 0 { 0.0 } else { 0.125 };
+    let u = (x + off) * 4.0;
+    let col = u.floor();
+    let fx = u - col;
+    let grit = 0.9 + 0.2 * fbm(x, y, 40, 2, seed + 4);
+    if fy < 0.13 || fx < 0.07 {
+        return rgb(164, 156, 142).scale(0.7 * grit);
+    }
+    let tone = unit(hash(col as u32, row as u32, seed));
+    let mut c = rgb(160, 70, 52).lerp(rgb(112, 46, 38), tone);
+    if unit(hash(col as u32, row as u32, seed + 7)) > 0.88 {
+        c = rgb(128, 62, 48).lerp(rgb(86, 40, 34), tone);
+    }
+    // Faces catch light on the top edge and fall into shade at the bottom.
+    let shade = if fy < 0.24 { 1.12 } else if fy > 0.92 { 0.8 } else { 1.0 };
+    let soot = 1.0 - 0.34 * smooth(0.55, 0.85, fbm(x, y, 3, 4, seed + 2));
+    c.scale(shade * soot * (0.82 + 0.34 * fbm(x, y, 24, 3, seed + 6)) * grit)
+}
+
+/// Steel diamond plate: raised ridges in a checkerboard of diagonals, scratched and dull.
+fn steel_plate(x: f32, y: f32, seed: u32) -> Rgb {
+    let a = (x * 6.0).fract() - 0.5;
+    let b = (y * 6.0).fract() - 0.5;
+    let odd = ((x * 6.0).floor() as i32 + (y * 6.0).floor() as i32) % 2 != 0;
+    let (along, perp) = if odd { ((a + b) * 0.707, (a - b) * 0.707) } else { ((a - b) * 0.707, (a + b) * 0.707) };
+    let ridge = smooth(0.14, 0.0, perp.abs()) * smooth(0.34, 0.08, along.abs());
+    let base = rgb(98, 104, 112);
+    let scratch = 0.92 + 0.16 * fbm(x * 0.9, y, 60, 2, seed + 1);
+    let wear = 0.85 + 0.3 * fbm(x, y, 4, 4, seed + 2);
+    let mut c = base.scale((0.82 + 0.5 * ridge) * scratch * wear);
+    let e = x.min(y).min(1.0 - x).min(1.0 - y);
+    if e < 0.03 {
+        c = c.scale(0.55);
+    }
+    c
+}
+
+/// A wooden crate: a frame, vertical boards with grain, a cross brace and nails.
+fn crate_wood(x: f32, y: f32, seed: u32) -> Rgb {
+    let wood = rgb(150, 110, 66);
+    let grain = 0.86 + 0.28 * fbm(x, 0.5, 44, 2, seed) * 0.6 + 0.2 * fbm(x, y, 6, 3, seed + 1) * 0.5;
+    let e = x.min(y).min(1.0 - x).min(1.0 - y);
+    let frame = e < 0.13;
+    let board = ((x * 4.0).fract() < 0.04) && !frame;
+    // Diagonal brace from corner to corner.
+    let brace = (x - y).abs() < 0.075 && !frame;
+    let mut c = wood.scale(grain * (0.9 + 0.2 * unit(hash((x * 4.0) as u32, 0, seed + 3))));
+    if frame {
+        c = wood.scale(0.9 * grain).lerp(rgb(120, 86, 50), 0.4);
+    }
+    if brace {
+        c = rgb(166, 124, 76).scale(grain * 1.04);
+    }
+    if board {
+        c = c.scale(0.5);
+    }
+    // Edges between pieces.
+    if (e > 0.125 && e < 0.14) || ((x - y).abs() > 0.073 && (x - y).abs() < 0.085 && !frame) {
+        c = c.scale(0.55);
+    }
+    // Nails.
+    for (nx, ny) in [(0.065, 0.065), (0.935, 0.065), (0.065, 0.935), (0.935, 0.935), (0.5, 0.065), (0.5, 0.935)] {
+        if ((x - nx as f32).powi(2) + (y - ny as f32).powi(2)).sqrt() < 0.022 {
+            c = rgb(60, 58, 56);
+        }
+    }
+    c
+}
+
+/// Cinder blocks: rough grey blocks in running bond with deep mortar joints.
+fn cinder_block(x: f32, y: f32, seed: u32) -> Rgb {
+    let row = (y * 4.0).floor();
+    let fy = y * 4.0 - row;
+    let off = if row as i32 % 2 == 0 { 0.0 } else { 0.25 };
+    let u = (x + off) * 2.0;
+    let col = u.floor();
+    let fx = u - col;
+    let rough = 0.84 + 0.3 * fbm(x, y, 20, 4, seed);
+    if fy < 0.1 || fx < 0.05 {
+        return rgb(88, 86, 82).scale(0.8 + 0.3 * fbm(x, y, 40, 2, seed + 1));
+    }
+    let tone = 0.92 + 0.16 * unit(hash(col as u32, row as u32, seed + 2));
+    let shade = if fy < 0.2 { 1.1 } else if fy > 0.93 { 0.8 } else { 1.0 };
+    rgb(138, 136, 130).scale(rough * tone * shade * pits(x, y, seed + 5, 0.5))
+}
+
+/// Concrete floor: slabs with expansion joints, hairline cracks and dark oil stains.
+fn concrete_floor(x: f32, y: f32, seed: u32) -> Rgb {
+    let base = rgb(122, 122, 120);
+    let mottle = 0.84 + 0.26 * fbm(x, y, 3, 5, seed);
+    let fine = 0.94 + 0.12 * fbm(x, y, 56, 2, seed + 2);
+    let mut c = base.scale(mottle * fine * pits(x, y, seed + 4, 0.18));
+    // Oil and tyre marks.
+    let stain = smooth(0.62, 0.8, fbm(x, y, 2, 4, seed + 6));
+    c = c.scale(1.0 - 0.3 * stain);
+    // Hairline cracks.
+    let (d1, d2, _) = worley(x, y, 4, seed + 8);
+    if d2 - d1 < 0.02 && fbm(x, y, 3, 2, seed + 9) > 0.5 {
+        c = c.scale(0.55);
+    }
+    // Slab joints on the edges and across the middle.
+    let j = x.min(y).min(1.0 - x).min(1.0 - y);
+    let mid = (x - 0.5).abs().min((y - 0.5).abs());
+    if j < 0.012 || mid < 0.008 {
+        c = c.scale(0.5);
     }
     c
 }
@@ -427,7 +584,13 @@ pub fn block(name: &str, size: u32) -> Option<Image> {
         "sand" => solid(s, |x, y| sand(x, y, rgb(219, 207, 160), 6)),
         "red_sand" => solid(s, |x, y| sand(x, y, rgb(190, 104, 50), 7)),
         "gravel" => solid(s, |x, y| gravel(x, y, 8)),
-        "cobblestone" => solid(s, |x, y| cobble(x, y, rgb(122, 122, 122), 9, false)),
+        // Strike Arena: grimy concrete, brick, steel and crates.
+        "cobblestone" => solid(s, |x, y| cinder_block(x, y, 9)),
+        "stone_bricks" => solid(s, |x, y| concrete_wall(x, y, 61)),
+        "bricks" => solid(s, |x, y| brick_wall(x, y, 60)),
+        "smooth_stone" => solid(s, |x, y| steel_plate(x, y, 62)),
+        "planks" => solid(s, |x, y| crate_wood(x, y, 30)),
+        "baseplate" => solid(s, |x, y| concrete_floor(x, y, 250)),
         "mossy_cobblestone" => solid(s, |x, y| cobble(x, y, rgb(122, 122, 122), 9, true)),
         "bedrock" => solid(s, |x, y| {
             let (d1, d2, id) = worley(x, y, 6, 10);
@@ -454,7 +617,6 @@ pub fn block(name: &str, size: u32) -> Option<Image> {
         "cobalt_ore" => solid(s, |x, y| ore(x, y, rgb(60, 100, 230), 27)),
         "iskrit_ore" => solid(s, |x, y| ore(x, y, rgb(240, 60, 170), 28)),
         "uranium_ore" => solid(s, |x, y| ore(x, y, rgb(120, 245, 80), 29)),
-        "planks" => solid(s, |x, y| planks(x, y, rgb(166, 124, 76), 30)),
         "birch_planks" => solid(s, |x, y| planks(x, y, rgb(214, 192, 140), 31)),
         "spruce_planks" => solid(s, |x, y| planks(x, y, rgb(118, 84, 52), 32)),
         "acacia_planks" => solid(s, |x, y| planks(x, y, rgb(186, 98, 52), 33)),
@@ -467,11 +629,8 @@ pub fn block(name: &str, size: u32) -> Option<Image> {
         "spruce_leaves" => solid(s, |x, y| leaves(x, y, rgb(48, 98, 58), 51)),
         "birch_leaves" => solid(s, |x, y| leaves(x, y, rgb(104, 146, 62), 52)),
         "acacia_leaves" => solid(s, |x, y| leaves(x, y, rgb(102, 140, 52), 53)),
-        "bricks" => solid(s, |x, y| bricks(x, y, 60)),
-        "stone_bricks" => solid(s, |x, y| stone_bricks(x, y, 61, false, false)),
         "mossy_stone_bricks" => solid(s, |x, y| stone_bricks(x, y, 61, true, false)),
         "cracked_stone_bricks" => solid(s, |x, y| stone_bricks(x, y, 61, false, true)),
-        "smooth_stone" => solid(s, |x, y| rgb(160, 160, 162).scale(0.92 + 0.1 * fbm(x, y, 4, 4, 62))),
         "granite" => solid(s, |x, y| stone(x, y, rgb(160, 110, 90), 63)),
         "marble" => solid(s, |x, y| {
             let vein = (((x + y) * 3.0 + fbm(x, y, 3, 5, 64) * 2.5) * std::f32::consts::TAU).sin().abs();
@@ -589,5 +748,41 @@ mod tests {
             assert!(diff < 120.0, "{name}: left and right edges differ by {diff}");
         }
         assert!(block("water", 64).is_none(), "animated water keeps the upscale");
+    }
+}
+
+#[cfg(test)]
+mod preview {
+    /// Writes the Strike Arena tiles as raw RGBA next to each other (look at them with a viewer):
+    /// `cargo test -p wolfcraft-assets --lib preview -- --ignored`
+    #[test]
+    #[ignore]
+    fn dump_arena_tiles() {
+        let names = ["stone_bricks", "bricks", "smooth_stone", "planks", "cobblestone", "baseplate"];
+        let mut out = Vec::new();
+        for n in names {
+            let img = super::block(n, 64).unwrap();
+            out.push((img.width, img.height, img.pixels.clone()));
+        }
+        let (w, h) = (out[0].0 as usize, out[0].1 as usize);
+        // 3 columns x 2 rows, each tile shown 2x2 tiled to check the seams.
+        let mut raw = vec![0u8; 3 * w * 2 * 2 * h * 2 * 4];
+        for (i, (_, _, d)) in out.iter().enumerate() {
+            let (cx, cy) = (i % 3, i / 3);
+            for ty in 0..2 {
+                for tx in 0..2 {
+                    for y in 0..h {
+                        for x in 0..w {
+                            let dx = (cx * 2 + tx) * w + x;
+                            let dy = (cy * 2 + ty) * h + y;
+                            let o = (dy * 3 * w * 2 + dx) * 4;
+                            raw[o..o + 4].copy_from_slice(&d[(y * w + x) * 4..(y * w + x) * 4 + 4]);
+                        }
+                    }
+                }
+            }
+        }
+        std::fs::write("/tmp/arena_tiles.rgba", raw).unwrap();
+        println!("{} {}", 3 * w * 2, 2 * h * 2);
     }
 }

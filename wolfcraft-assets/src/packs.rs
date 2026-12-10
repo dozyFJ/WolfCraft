@@ -12,11 +12,15 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Built-in packs: (id, name, upscale factor).
-pub const BUILTIN: [(&str, &str, u32); 4] = [
+/// Realistic pack of Strike Arena (not a cartoon pack): concrete, brick, steel, crates.
+pub const REAL_PACK: &str = "builtin:real";
+
+pub const BUILTIN: [(&str, &str, u32); 5] = [
     ("builtin:toon16", "Мультяшный 16×16", 1),
     ("builtin:toon32", "Мультяшный 32×32", 2),
     (TOON_PACK, "Мультяшный 64×64", 4),
     ("builtin:toon128", "Мультяшный 128×128", 8),
+    (REAL_PACK, "Реалистичный 64×64", 4),
 ];
 
 /// The game's main look: the light 16× cartoon pack (fast on every phone).
@@ -516,8 +520,11 @@ mod tests {
         let l = list(&[]);
         assert_eq!(l.len(), BUILTIN.len());
         assert_eq!(base_scale(TOON_PACK), 4);
-        assert_eq!(l.len(), 4);
-        assert!(l.iter().all(|p| is_toon(&p.id)));
+        assert_eq!(l.len(), 5);
+        // All built-in packs are cartoon ones, except the realistic pack of Strike Arena.
+        assert!(l.iter().all(|p| is_toon(&p.id) || p.id == REAL_PACK));
+        assert_eq!(base_scale(REAL_PACK), 4);
+        assert!(!is_toon(REAL_PACK));
         assert_eq!(l[0].id, DEFAULT_PACK);
         assert_eq!(base_scale("user:x"), 1);
     }
