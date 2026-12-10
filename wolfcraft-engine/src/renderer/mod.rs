@@ -1064,7 +1064,7 @@ impl WorldRenderer {
 
         let mut g = Globals {
             view_proj: vp.to_cols_array_2d(),
-            sun: [p.sun_dir.x, p.sun_dir.y, p.sun_dir.z, 0.0],
+            sun: [p.sun_dir.x, p.sun_dir.y, p.sun_dir.z, self.render_scale.clamp(0.25, 1.0)],
             cam: [p.eye.x as f32, p.eye.y as f32, p.eye.z as f32, 0.0],
             // Fog is mixed in linear space inside the shader; the caller passes display colours.
             fog: [fog_color[0].powf(2.2), fog_color[1].powf(2.2), fog_color[2].powf(2.2), p.fog_density.max(0.5) / (p.view_distance_blocks * 1.15).max(16.0)],

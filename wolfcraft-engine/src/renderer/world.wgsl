@@ -1,6 +1,6 @@
 struct Globals {
     view_proj: mat4x4<f32>,
-    sun: vec4<f32>,      // xyz: direction to the sun (world), w: unused
+    sun: vec4<f32>,      // xyz: direction to the sun (world), w: render scale (1 = full screen resolution)
     cam: vec4<f32>,      // xyz: camera position in world space (f32, planet-sized)
     fog: vec4<f32>,      // rgb: fog colour, a: density (1 / fog distance)
     misc: vec4<f32>,     // x: time, y: underwater (0/1), z: crack, w: shader preset (0 off, 1 light, 2 ultra)
@@ -325,7 +325,10 @@ fn sample_tile(in: VsOut) -> vec4<f32> {
     // Gradients of the unwrapped uv: the mip level stays smooth across tile repeats (fract
     // would otherwise pick the smallest level along every block edge).
     let suv = in.uv * r.zw;
-    return textureSampleGrad(atlas, samp, r.xy + f * r.zw, dpdx(suv), dpdy(suv));
+    // Below full resolution a pixel covers 1/scale times more texture, which would pick a blurrier
+    // mip level; scale the gradients back so the textures stay as sharp as at full size.
+    let k = clamp(g.sun.w, 0.25, 1.0);
+    return textureSampleGrad(atlas, samp, r.xy + f * r.zw, dpdx(suv) * k, dpdy(suv) * k);
 }
 
 // Height (0 deep .. 1 high) of the tile under `uv` (any value: the tile repeats).
