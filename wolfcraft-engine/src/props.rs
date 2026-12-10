@@ -22,6 +22,8 @@ pub enum PropKind {
     Container,
     Tank,
     Cone,
+    /// A model loaded from an OBJ file (see `objmodel`).
+    Obj(u16),
 }
 
 impl PropKind {
@@ -39,6 +41,7 @@ impl PropKind {
             PropKind::Container => (0, 1, -2, 2, 2),
             PropKind::Tank => (0, 1, -1, 1, 2),
             PropKind::Cone => (0, 0, 0, 0, 0),
+            PropKind::Obj(id) => crate::objmodel::cells(id),
         }
     }
 
@@ -62,6 +65,7 @@ impl PropKind {
     pub fn view_distance(self) -> f64 {
         match self {
             PropKind::Cone | PropKind::Barrel | PropKind::Bush => 70.0,
+            PropKind::Obj(id) => if crate::objmodel::cells(id).4 <= 1 { 70.0 } else { 140.0 },
             _ => 140.0,
         }
     }
@@ -258,6 +262,11 @@ fn build_local(kind: PropKind, tint: u8) -> Vec<ModelVertex> {
                 m.frustum([0.0, 0.0], y, y + 0.06, 0.375, 0.375, 14, shade(col, 0.7), 0.0);
             }
             m.frustum([0.0, 0.0], 0.92, 0.95, 0.3, 0.3, 14, [0.2, 0.2, 0.22], 0.0);
+        }
+        PropKind::Obj(id) => {
+            if let Some(model) = crate::objmodel::get(id) {
+                m.v.extend(model.verts.iter().map(|v| ModelVertex { color: tinted(v.color, tint), ..*v }));
+            }
         }
         PropKind::Cone => {
             m.bx([-0.3, 0.0, -0.3], [0.3, 0.05, 0.3], [0.12, 0.12, 0.12]);

@@ -1,0 +1,8 @@
+newmtl wall
+Kd 0.80 0.72 0.55
+newmtl roof
+Kd 0.55 0.22 0.16
+newmtl door
+Kd 0.34 0.22 0.13
+newmtl glass
+Kd 0.35 0.55 0.70

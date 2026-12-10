@@ -4,6 +4,7 @@ pub mod chat_ui;
 pub mod container_ui;
 pub mod gui_renderer;
 pub mod hud;
+pub mod shooter_ui;
 pub mod inventory_ui;
 pub mod launcher;
 pub mod studio_ui;

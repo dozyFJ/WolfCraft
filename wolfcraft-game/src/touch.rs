@@ -21,6 +21,12 @@ pub enum TouchAction {
     Map,
     /// Short tap on the microphone: the voice chat menu.
     Voice,
+    /// Strike Arena: the weapon button, the shop button, a buy card, closing either.
+    Wheel,
+    Shop,
+    ShopBuy(usize),
+    ShopClose,
+    WheelClose,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -108,6 +114,11 @@ pub struct TouchState {
     pub place_play: bool,
     /// Width covered on the left (the studio's tools sidebar), physical pixels.
     pub left_inset: f32,
+    /// Strike Arena: the weapon wheel / buy menu is open (set by the game every frame).
+    pub wheel_open: bool,
+    pub shop_open: bool,
+    ppp: f32,
+    geom: wolfcraft_ui::shooter_ui::Geom,
 }
 
 /// Stick deflection from the fixed base to the thumb: a small dead zone, then smooth to full.
@@ -222,7 +233,29 @@ impl TouchState {
                 let (w, _h) = (size.0 as f32, size.1 as f32);
                 let on_hotbar = self.hotbar.is_some_and(|(l, t, r, bt)| p.0 >= l - 6.0 && p.0 <= r + 6.0 && p.1 >= t - 6.0 && p.1 <= bt + 6.0);
                 let inside = |r: Option<(f32, f32, f32, f32)>| r.is_some_and(|(l, t, rr, b)| p.0 >= l - 4.0 && p.0 <= rr + 4.0 && p.1 >= t - 4.0 && p.1 <= b + 4.0);
-                let role = if self.blocked.iter().any(|r| inside(Some(*r))) {
+                // Strike Arena overlays first: the buy menu and the weapon wheel take every tap.
+                let pp = (p.0 / self.ppp.max(0.01), p.1 / self.ppp.max(0.01));
+                let hit_rect = wolfcraft_ui::shooter_ui::rect_contains;
+                let role = if self.shop_open {
+                    if let Some(i) = self.geom.cards.iter().position(|r| hit_rect(*r, pp)) {
+                        out.push(TouchAction::ShopBuy(i));
+                    } else if hit_rect(self.geom.close, pp) || !hit_rect(self.geom.panel, pp) {
+                        out.push(TouchAction::ShopClose);
+                    }
+                    Role::Hotbar
+                } else if self.wheel_open {
+                    if let Some(k) = wolfcraft_ui::shooter_ui::wheel_pick(self.geom.wheel, self.geom.wheel_slots.len(), pp) {
+                        out.push(TouchAction::HotbarSet(self.geom.wheel_slots[k]));
+                    }
+                    out.push(TouchAction::WheelClose);
+                    Role::Hotbar
+                } else if hit_rect(self.geom.weapon_btn, pp) {
+                    out.push(TouchAction::Wheel);
+                    Role::Hotbar
+                } else if hit_rect(self.geom.shop_btn, pp) {
+                    out.push(TouchAction::Shop);
+                    Role::Hotbar
+                } else if self.blocked.iter().any(|r| inside(Some(*r))) {
                     // A studio panel is there: not a game touch (an inert role so it does nothing).
                     Role::Hotbar
                 } else if inside(self.inv) {
@@ -368,6 +401,10 @@ impl TouchState {
         self.hotbar = read(&wolfcraft_ui::hud::HOTBAR_RECT);
         self.inv = read(&wolfcraft_ui::hud::INV_RECT);
         self.map = read(&wolfcraft_ui::hud::MINIMAP_RECT);
+        self.ppp = ppp;
+        if let Ok(g) = wolfcraft_ui::shooter_ui::GEOM.read() {
+            self.geom = g.clone();
+        }
     }
 
     /// Tap targeting (as on Bedrock phones): the point under the finger that is on the world,

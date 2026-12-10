@@ -95,6 +95,8 @@ pub struct HudState<'a> {
     /// Strike Arena: one health bar instead of hearts, hunger and XP; the match score line.
     pub shooter: bool,
     pub shooter_score: String,
+    /// Strike Arena: weapon wheel, buy menu and money.
+    pub shooter_ui: crate::shooter_ui::ShooterUi,
     pub debug: Option<&'a DebugInfo>,
     /// Facing, degrees clockwise from north (compass strip above the hotbar).
     pub compass: Option<f32>,
@@ -543,10 +545,11 @@ pub fn draw(ctx: &Context, icons: &GuiIcons, s: &HudState) {
     let bottom_gap = if s.compact { 30.0 } else { 14.0 };
     let hotbar = Rect::from_min_size(Pos2::new(left, screen.bottom() - bottom_gap - slot_sz), Vec2::new(slots_w, slot_sz));
     if let Ok(mut h) = HOTBAR_RECT.write() {
-        *h = [hotbar.min.x, hotbar.min.y, hotbar.max.x, hotbar.max.y];
+        // The shooter has no hotbar to tap: the weapon button and wheel replace it.
+        *h = if s.shooter { [0.0; 4] } else { [hotbar.min.x, hotbar.min.y, hotbar.max.x, hotbar.max.y] };
     }
     let tile = Color32::from_rgba_unmultiplied(14, 16, 22, 200);
-    for i in 0..HOTBAR {
+    for i in 0..if s.shooter { 0 } else { HOTBAR } {
         let r = Rect::from_min_size(Pos2::new(hotbar.left() + i as f32 * (slot_sz + gap), hotbar.top()), Vec2::splat(slot_sz));
         let sel = i == s.inventory.selected;
         let t = ctx.animate_bool_with_time(egui::Id::new(("hb", i)), sel, 0.12);
@@ -566,6 +569,9 @@ pub fn draw(ctx: &Context, icons: &GuiIcons, s: &HudState) {
         if let Ok(mut h) = INV_RECT.write() {
             *h = [r.min.x, r.min.y, r.max.x, r.max.y];
         }
+    }
+    if s.shooter && !s.creative {
+        crate::shooter_ui::draw(&painter, icons, &p, screen, Pos2::new(hotbar.center().x, hotbar.center().y + 6.0), &s.inventory.slots[..HOTBAR], s.inventory.selected, &s.shooter_ui);
     }
     // Status stack above the hotbar, bottom to top:
     // XP bar -> health -> hunger -> everything else (air, ...), one row each.
@@ -831,6 +837,7 @@ mod tests {
                     perf_note: "75% · 90 Гц".into(),
                     shooter: false,
                     shooter_score: String::new(),
+                    shooter_ui: Default::default(),
                     debug: Some(&dbg),
                     compass: Some(35.0),
                     minimap: None,

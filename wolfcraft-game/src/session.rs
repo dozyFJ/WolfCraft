@@ -162,6 +162,16 @@ pub struct TechState {
     pub env: f32,
 }
 
+/// Strike Arena economy: the start sum, the reward for a kill, and the shop's goods.
+const SHOP_START_MONEY: i32 = 3000;
+const SHOP_KILL_REWARD: i32 = 300;
+const SHOP_WEAPONS: [wolfcraft_engine::items::ItemId; 4] = [wolfcraft_engine::items::ids::SHOTGUN, wolfcraft_engine::items::ids::RIFLE, wolfcraft_engine::items::ids::SNIPER, wolfcraft_engine::items::ids::BAZOOKA];
+/// (item, count, price)
+const SHOP_CATALOG: [(wolfcraft_engine::items::ItemId, u8, i32); 8] = {
+    use wolfcraft_engine::items::ids;
+    [(ids::RIFLE, 1, 2700), (ids::SHOTGUN, 1, 1200), (ids::SNIPER, 1, 4750), (ids::BAZOOKA, 1, 3500), (ids::BULLETS, 60, 200), (ids::SHELLS, 16, 150), (ids::ROCKET, 2, 400), (ids::GRENADE, 2, 300)]
+};
+
 pub struct GameSession {
     pub cfg: WorldConfig,
     pub dir: PathBuf,
@@ -248,6 +258,8 @@ pub struct GameSession {
     pub bots: Option<wolfcraft_engine::bots::BotMatch>,
     shooter_center: Option<DVec3>,
     props_cache: Vec<wolfcraft_engine::props::Prop>,
+    /// Strike Arena: money spent in the shop this match.
+    shop_spent: i32,
     shooter_reset: f32,
     /// Bow draw 0..1 while the use button is held with a bow.
     /// The player is asleep in a bed or sits on a chair (drawn in third person, cannot walk).
@@ -461,6 +473,7 @@ impl GameSession {
             bots: None,
             shooter_center: None,
             props_cache: Vec::new(),
+            shop_spent: 0,
             shooter_reset: 0.0,
             rest: None,
             bow_charge: 0.0,
@@ -5688,30 +5701,74 @@ impl GameSession {
     /// Strike Arena: every weapon with ammo in the hotbar (on start and after each respawn).
     pub fn shooter_loadout(&mut self) {
         use wolfcraft_engine::items::{ItemStack, ids};
-        let kit = [
-            (ids::RIFLE, 1),
-            (ids::PISTOL, 1),
-            (ids::SHOTGUN, 1),
-            (ids::SNIPER, 1),
-            (ids::BAZOOKA, 1),
-            (ids::GRENADE, 8),
-            (ids::BULLETS, 64),
-            (ids::SHELLS, 32),
-            (ids::ROCKET, 8),
-            (ids::BULLETS, 64),
-            (ids::BULLETS, 64),
-        ];
+        // A pistol and its ammunition; everything else is bought in the shop.
+        let kit = [(ids::PISTOL, 1), (ids::BULLETS, 64)];
         // Weapons on the hotbar, ammunition in the hidden part of the inventory.
         for slot in self.player.inventory.slots.iter_mut() {
             *slot = None;
         }
         for (i, (id, n)) in kit.iter().enumerate() {
-            let at = if i < 6 { i } else { 9 + (i - 6) };
+            let at = if i < 1 { i } else { 9 + (i - 1) };
             if at < self.player.inventory.slots.len() {
                 self.player.inventory.slots[at] = Some(ItemStack::new(*id, *n));
             }
         }
         self.player.inventory.selected = 0;
+    }
+
+    /// Money in the shop: the start sum plus a reward per kill, less what was spent.
+    pub fn shop_money(&self) -> i32 {
+        let kills = self.bots.as_ref().map(|b| b.player_kills).unwrap_or(0) as i32;
+        SHOP_START_MONEY + SHOP_KILL_REWARD * kills - self.shop_spent
+    }
+
+    fn can_hold(&self, id: wolfcraft_engine::items::ItemId, n: u8) -> bool {
+        let mut inv = self.player.inventory.clone();
+        inv.add(wolfcraft_engine::items::ItemStack::new(id, n)).is_none()
+    }
+
+    /// The buy menu: what can be bought, for how much, and whether it can be now.
+    pub fn shop_cards(&self) -> Vec<wolfcraft_ui::shooter_ui::ShopCard> {
+        let money = self.shop_money();
+        SHOP_CATALOG
+            .iter()
+            .map(|&(id, n, price)| {
+                let weapon = SHOP_WEAPONS.contains(&id);
+                let owned = weapon && self.player.inventory.count(id) > 0;
+                let room = if weapon { self.player.inventory.slots[..wolfcraft_engine::inventory::HOTBAR].iter().any(|s| s.is_none()) } else { self.can_hold(id, n) };
+                let note = if owned {
+                    "есть"
+                } else if !room {
+                    "нет места"
+                } else if money < price {
+                    "не хватает"
+                } else {
+                    ""
+                };
+                let stack = wolfcraft_engine::items::ItemStack::new(id, n);
+                let name = if n > 1 { format!("{} ×{}", stack.info().name, n) } else { stack.info().name.to_string() };
+                wolfcraft_ui::shooter_ui::ShopCard { stack, name, price, enabled: note.is_empty(), note: note.into() }
+            })
+            .collect()
+    }
+
+    /// Buys card `i` of the buy menu if the money and the room are there.
+    pub fn shop_buy(&mut self, i: usize) {
+        let Some(card) = self.shop_cards().into_iter().nth(i) else { return };
+        if !card.enabled {
+            return;
+        }
+        let (id, n, price) = SHOP_CATALOG[i];
+        if SHOP_WEAPONS.contains(&id) {
+            let hb = wolfcraft_engine::inventory::HOTBAR;
+            let Some(at) = self.player.inventory.slots[..hb].iter().position(|s| s.is_none()) else { return };
+            self.player.inventory.slots[at] = Some(wolfcraft_engine::items::ItemStack::new(id, n));
+            self.player.inventory.selected = at;
+        } else if self.player.inventory.add(wolfcraft_engine::items::ItemStack::new(id, n)).is_some() {
+            return;
+        }
+        self.shop_spent += price;
+        self.item_name = Some((format!("Куплено: {}", card.name), 2.0));
     }
 
     /// Strike Arena: builds the cover once the ground is there, runs the bot match.
@@ -5785,6 +5842,7 @@ impl GameSession {
             self.shooter_reset -= dt;
             if self.shooter_reset <= 0.0 {
                 bm.reset();
+                self.shop_spent = 0;
                 self.player.respawn();
                 self.shooter_loadout();
                 if let Some(at) = bm.player_spawn() {

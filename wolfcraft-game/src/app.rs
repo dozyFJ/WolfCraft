@@ -382,6 +382,9 @@ pub struct App {
     /// Voice chat on servers, and its menu (the microphone in the top bar).
     voice: crate::voice::Voice,
     voice_menu: bool,
+    /// Strike Arena: weapon wheel and buy menu open.
+    wheel_open: bool,
+    shop_open: bool,
     /// Block the player last stepped onto (for the script's «block.on_step»).
     lua_step: Option<wolfcraft_engine::cubesphere::Cell>,
     /// Fraction of a crumble particle owed while mining (see the mining effects).
@@ -541,6 +544,8 @@ impl App {
             lua_step: None,
             voice: crate::voice::Voice::default(),
             voice_menu: false,
+            wheel_open: false,
+            shop_open: false,
             mine_dust: 0.0,
             sign_texts: Default::default(),
             hand_switch: 0.0,
@@ -2405,6 +2410,17 @@ impl App {
                             show_fps: settings.show_fps,
                             shooter: s.cfg.shooter,
                             shooter_score: s.bots.as_ref().map(|b| b.score_line()).unwrap_or_default(),
+                            shooter_ui: if s.cfg.shooter {
+                                wolfcraft_ui::shooter_ui::ShooterUi {
+                                    wheel_open: self.wheel_open,
+                                    shop_open: self.shop_open,
+                                    money: s.shop_money(),
+                                    ammo: s.player.inventory.held().and_then(|h| wolfcraft_engine::explosives::weapon(h.id)).map(|w| s.player.inventory.count(w.0)),
+                                    cards: if self.shop_open { s.shop_cards() } else { Vec::new() },
+                                }
+                            } else {
+                                Default::default()
+                            },
                             perf_note: if cfg!(target_os = "android") {
                                 format!("{:.0}% · {} Гц", settings.render_scale * 100.0, settings.refresh_rate)
                             } else {
@@ -2875,6 +2891,12 @@ impl App {
             self.touch.creative = s.player.is_creative();
             self.touch.flying = s.player.body.flying;
         }
+        if self.screen != Screen::Playing {
+            self.wheel_open = false;
+            self.shop_open = false;
+        }
+        self.touch.wheel_open = self.wheel_open;
+        self.touch.shop_open = self.shop_open;
         if self.screen == Screen::Playing {
             self.touch.blocked = studio_cover.iter().chain(stellar_cover.iter()).chain(ui_cover.iter()).map(|r| (r.left() * ppp, r.top() * ppp, r.right() * ppp, r.bottom() * ppp)).collect();
             // The studio's tools sidebar on the left: the stick moves out from under it.
@@ -4030,6 +4052,21 @@ impl ApplicationHandler for App {
                                 if let Some(s) = &self.session {
                                     self.map_view.center = s.player.body.pos;
                                     self.map_view.pan = (0.0, 0.0);
+                                }
+                            }
+                            TouchAction::Wheel => {
+                                self.wheel_open = true;
+                                self.shop_open = false;
+                            }
+                            TouchAction::WheelClose => self.wheel_open = false,
+                            TouchAction::Shop => {
+                                self.shop_open = true;
+                                self.wheel_open = false;
+                            }
+                            TouchAction::ShopClose => self.shop_open = false,
+                            TouchAction::ShopBuy(i) => {
+                                if let Some(s) = &mut self.session {
+                                    s.shop_buy(i);
                                 }
                             }
                             TouchAction::Pause => self.handle_key(KeyCode::Escape, true, false),
