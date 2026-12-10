@@ -2087,6 +2087,7 @@ blocks! {
     2690 BrickSlabUpper => needs_pick(info("Кирпичная плита", Shape, 5.0, Pickaxe, all(t::BRICKS))),
     2691 BirchSlabUpper => info("Берёзовая плита", Shape, 2.0, Axe, all(t::BIRCH_PLANKS)),
     2692 SpruceSlabUpper => info("Еловая плита", Shape, 2.0, Axe, all(t::SPRUCE_PLANKS)),
+    2693 Collider => solid(info("Коллайдер", Invisible, -1.0, Hand, all(0))),
 }
 
 /// An iskrit mechanism: a piston (base, possibly sticky and extended), a piston head, a

@@ -8,6 +8,7 @@
 //! Coordinates are local: `di` runs from base to base, `dj` across, `dk` up from the floor.
 
 use crate::block::Block;
+use crate::props::PropKind;
 use std::collections::{HashMap, HashSet};
 
 /// Half length (bases at both ends) and half width of the playable area.
@@ -77,7 +78,42 @@ fn blocks() -> Map {
     fill(&mut m, (-24, -12), (16, 16), (0, 2), B::StoneBricks);
     fill(&mut m, (-19, -18), (16, 16), (0, 2), B::Air);
     m.retain(|_, b| *b != Block::Air);
+    // Props block their footprint with invisible solid cells, so walking, bullets and the bots'
+    // walking graph all see them like any other obstacle.
+    for (kind, di, dj, yaw, _) in props() {
+        for (x, z, y) in kind.footprint(yaw) {
+            m.entry((di + x, dj + z, y)).or_insert(Block::Collider);
+        }
+    }
     m
+}
+
+/// The props standing on the map: (kind, di, dj, quarter-turns, tint). Every prop has a twin
+/// turned half a circle, like the rest of the map.
+pub fn props() -> Vec<(PropKind, i32, i32, u8, u8)> {
+    use PropKind::*;
+    #[rustfmt::skip]
+    let half: &[(PropKind, i32, i32, u8, u8)] = &[
+        // Cars parked in the bases and one wrecked across the middle lane.
+        (Car, -24, -9, 0, 0), (Car, -23, 9, 0, 2), (Car, -8, -3, 1, 1),
+        // Containers and a tank farm in the side lanes.
+        (Container, 12, 16, 1, 0), (Container, -2, -17, 1, 1), (Tank, 3, -16, 0, 0), (Tank, 24, -8, 0, 0),
+        // Sandbag positions and barrels for cover.
+        (Sandbags, -18, 2, 0, 0), (Sandbags, 6, -3, 1, 0), (Sandbags, -26, -8, 1, 0), (Sandbags, 14, 8, 0, 0),
+        (Barrel, -20, -3, 0, 0), (Barrel, -20, -2, 0, 1), (Barrel, -19, -3, 0, 2), (Barrel, 20, 4, 0, 3), (Barrel, 5, 15, 0, 1), (Barrel, 5, 16, 0, 0),
+        (Barrel, -30, -18, 0, 0), (Barrel, -30, -17, 0, 2), (Barrel, -11, 10, 0, 3),
+        // Trees and bushes along the outer wall, lamps along the lanes, cones at the doors.
+        (Tree, -30, -14, 0, 0), (Tree, -30, 15, 0, 1), (Tree, -2, -20, 0, 2), (Tree, 14, 20, 0, 3),
+        (Bush, -31, -13, 0, 0), (Bush, -31, 13, 0, 1), (Bush, -12, -20, 0, 2), (Bush, 8, 20, 0, 3), (Bush, 28, -20, 0, 1),
+        (Lamp, -22, 4, 0, 0), (Lamp, -10, -4, 0, 0), (Lamp, 2, 4, 0, 0), (Lamp, -16, -19, 0, 0), (Lamp, 18, 8, 0, 0),
+        (Cone, -15, 4, 0, 0), (Cone, -11, 4, 0, 0), (Cone, -11, 2, 0, 0),
+    ];
+    let mut v = Vec::new();
+    for &(k, di, dj, yaw, tint) in half {
+        v.push((k, di, dj, yaw, tint));
+        v.push((k, -di, -dj, (yaw + 2) % 4, tint));
+    }
+    v
 }
 
 /// The map as (di, dj, dk, block) cells (no air).
@@ -232,6 +268,31 @@ impl Nav {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn props_stand_clear_of_walls_spawns_and_each_other() {
+        let structure: std::collections::HashSet<(i32, i32, i32)> = {
+            let mut m = std::collections::HashSet::new();
+            // Rebuild the structure without props: anything that is not a Collider.
+            for (i, j, k, b) in layout() {
+                if b != Block::Collider {
+                    m.insert((i, j, k));
+                }
+            }
+            m
+        };
+        let mut used = std::collections::HashSet::new();
+        for (kind, di, dj, yaw, _) in props() {
+            for (x, z, y) in kind.footprint(yaw) {
+                let c = (di + x, dj + z, y);
+                assert!(c.0.abs() < LEN && c.1.abs() < WID, "{kind:?} at {c:?} outside");
+                assert!(!structure.contains(&c), "{kind:?} at {c:?} overlaps a wall or crate");
+                assert!(used.insert(c), "{kind:?} at {c:?} overlaps another prop");
+                // Nothing on the spawn strips.
+                assert!(!(c.0.abs() >= 27 && c.1.abs() <= 10), "{kind:?} at {c:?} blocks a base spawn");
+            }
+        }
+    }
 
     #[test]
     fn map_is_point_symmetric() {

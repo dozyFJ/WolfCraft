@@ -247,6 +247,7 @@ pub struct GameSession {
     /// Strike Arena: the running bot match, the arena centre and the pause before a new match.
     pub bots: Option<wolfcraft_engine::bots::BotMatch>,
     shooter_center: Option<DVec3>,
+    props_cache: Vec<wolfcraft_engine::props::Prop>,
     shooter_reset: f32,
     /// Bow draw 0..1 while the use button is held with a bow.
     /// The player is asleep in a bed or sits on a chair (drawn in third person, cannot walk).
@@ -459,6 +460,7 @@ impl GameSession {
             shooter_shown: 0,
             bots: None,
             shooter_center: None,
+            props_cache: Vec::new(),
             shooter_reset: 0.0,
             rest: None,
             bow_charge: 0.0,
@@ -517,9 +519,9 @@ impl GameSession {
         if s.cfg.shooter {
             // No creatures: the enemies are bots. No hunger either.
             s.mobs.spawning = false;
-            s.shooter_built = s.dir.join("arena2.done").exists();
+            s.shooter_built = s.dir.join("arena3.done").exists();
             s.explosives.terrain_proof = true;
-            s.shooter_center = std::fs::read_to_string(s.dir.join("arena2.done")).ok().and_then(|t| {
+            s.shooter_center = std::fs::read_to_string(s.dir.join("arena3.done")).ok().and_then(|t| {
                 let v: Vec<f64> = t.split_whitespace().filter_map(|x| x.parse().ok()).collect();
                 (v.len() == 3).then(|| DVec3::new(v[0], v[1], v[2]))
             });
@@ -5731,7 +5733,7 @@ impl GameSession {
             self.shooter_built = true;
             let p = self.build_shooter_cover();
             self.shooter_center = Some(p);
-            let _ = std::fs::write(self.dir.join("arena2.done"), format!("{} {} {}", p.x, p.y, p.z));
+            let _ = std::fs::write(self.dir.join("arena3.done"), format!("{} {} {}", p.x, p.y, p.z));
         }
         let center = *self.shooter_center.get_or_insert(self.player.body.pos);
         if self.bots.is_none() {
@@ -5799,6 +5801,26 @@ impl GameSession {
     }
 
     /// The two ground directions of the map's grid at `center` (`di` along the long side).
+    /// The map's props placed in the world (empty outside a built shooter map).
+    pub fn shooter_props(&mut self) -> &[wolfcraft_engine::props::Prop] {
+        if self.props_cache.is_empty() && self.shooter_built {
+            if let Some(center) = self.shooter_center {
+                let g = self.chunks.grid();
+                let mid = g.world_to_cell(center);
+                let (a, b) = self.shooter_axes(center);
+                let mut v = Vec::new();
+                for (kind, di, dj, yaw, tint) in wolfcraft_engine::arena::props() {
+                    if let Some(c) = g.offset(mid, di, dj, 0) {
+                        let up = wolfcraft_engine::physics::up_at(g.cell_center(c));
+                        v.push(wolfcraft_engine::props::Prop { kind, base: g.cell_center(c) - up * 0.5, a, b, up, yaw, tint });
+                    }
+                }
+                self.props_cache = v;
+            }
+        }
+        &self.props_cache
+    }
+
     fn shooter_axes(&self, center: DVec3) -> (DVec3, DVec3) {
         let g = self.chunks.grid();
         let mid = g.world_to_cell(center);
