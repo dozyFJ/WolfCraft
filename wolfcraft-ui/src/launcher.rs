@@ -45,6 +45,9 @@ pub fn set_studio_app(on: bool) {
     STUDIO_APP.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// This build is the Strike Arena shooter (its own APK): «В бой» opens the arena.
+pub const STRIKE: bool = true;
+
 pub fn is_studio_app() -> bool {
     STUDIO_APP.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -590,7 +593,7 @@ fn play_banner(ui: &mut Ui, icons: &GuiIcons, p: &Palette, version: &str, nickna
     }
     egui::ComboBox::from_id_salt("launcher-version")
         .width(row.width())
-        .selected_text(egui::RichText::new(format!("WolfCraft {version}")).color(Color32::WHITE))
+        .selected_text(egui::RichText::new(format!("{} {version}", if STRIKE { "Strike Arena" } else { "WolfCraft" })).color(Color32::WHITE))
         .show_ui(&mut child, |ui| {
             ui.label(format!("{version} — установлена"));
             ui.separator();
@@ -598,14 +601,14 @@ fn play_banner(ui: &mut Ui, icons: &GuiIcons, p: &Palette, version: &str, nickna
         });
     let (br, resp) = child.allocate_exact_size(Vec2::new(row.width(), 44.0), Sense::click());
     gloss_capsule(&child, br, if resp.is_pointer_button_down_on() { Color32::from_rgb(52, 150, 48) } else { Color32::from_rgb(62, 172, 56) });
-    let galley = child.painter().layout_no_wrap("Играть".to_string(), bold_font(18.0), Color32::WHITE);
+    let galley = child.painter().layout_no_wrap(if STRIKE { "В бой" } else { "Играть" }.to_string(), bold_font(18.0), Color32::WHITE);
     let tw = galley.size().x + 28.0;
     let gx = br.center().x - tw / 2.0;
     icons.paint(child.painter(), Rect::from_min_size(Pos2::new(gx, br.center().y - 9.0), Vec2::splat(18.0)).translate(Vec2::new(0.0, 1.2)), icon::PLAY, Color32::from_black_alpha(110));
     icons.paint(child.painter(), Rect::from_min_size(Pos2::new(gx, br.center().y - 9.0), Vec2::splat(18.0)), icon::PLAY, Color32::WHITE);
-    shadow_text(child.painter(), Pos2::new(gx + 28.0, br.center().y), Align2::LEFT_CENTER, "Играть", bold_font(18.0), Color32::WHITE);
+    shadow_text(child.painter(), Pos2::new(gx + 28.0, br.center().y), Align2::LEFT_CENTER, if STRIKE { "В бой" } else { "Играть" }, bold_font(18.0), Color32::WHITE);
     if resp.clicked() {
-        *action = MenuAction::LaunchVersion(version.to_string());
+        *action = if STRIKE { MenuAction::QuickMatch } else { MenuAction::LaunchVersion(version.to_string()) };
     }
 }
 
